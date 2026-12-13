@@ -14,6 +14,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
+data class SeasonGroup(
+    val seasonNumber: String,
+    val episodes: List<EpisodeWithUrl>
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -72,8 +77,8 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedSeries = MutableStateFlow<ChannelEntity?>(null)
     val selectedSeries: StateFlow<ChannelEntity?> = _selectedSeries
 
-    private val _seriesEpisodes = MutableStateFlow(emptyMap<String, List<EpisodeWithUrl>>())
-    val seriesEpisodes: StateFlow>> = _seriesEpisodes
+    private val _seriesSeasons = MutableStateFlow<List<SeasonGroup>>(emptyList())
+    val seriesSeasons: StateFlow<List<SeasonGroup>> = _seriesSeasons
 
     private val _isLoadingEpisodes = MutableStateFlow(false)
     val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes
@@ -138,17 +143,20 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun openSeriesDialog(series: ChannelEntity) {
         _selectedSeries.value = series
-        _seriesEpisodes.value = emptyMap()
+        _seriesSeasons.value = emptyList()
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
-            _seriesEpisodes.value = repository.getSeriesEpisodes(series.streamId)
+            val map = repository.getSeriesEpisodes(series.streamId)
+            _seriesSeasons.value = map.map { (season, eps) ->
+                SeasonGroup(seasonNumber = season, episodes = eps)
+            }
             _isLoadingEpisodes.value = false
         }
     }
 
     fun closeSeriesDialog() {
         _selectedSeries.value = null
-        _seriesEpisodes.value = emptyMap()
+        _seriesSeasons.value = emptyList()
     }
 
     fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
