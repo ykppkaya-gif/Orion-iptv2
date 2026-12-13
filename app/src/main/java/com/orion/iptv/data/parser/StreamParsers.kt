@@ -19,6 +19,22 @@ object StreamParsers {
     private val groupTitleRegex = Regex("""group-title="([^"]*)"""")
     private val catchupDaysRegex = Regex("""catchup-days="(\d+)"""")
 
+    private fun detectContentType(url: String, group: String): String {
+        val lowerUrl = url.lowercase(Locale.ROOT)
+        val lowerGroup = group.lowercase(Locale.ROOT)
+        return when {
+            lowerUrl.contains("/series/") || lowerGroup.contains("dizi") || lowerGroup.contains("series") -> "SERIES"
+            lowerUrl.contains("/movie/") ||
+                lowerUrl.endsWith(".mp4") ||
+                lowerUrl.endsWith(".mkv") ||
+                lowerUrl.endsWith(".avi") ||
+                lowerGroup.contains("film") ||
+                lowerGroup.contains("vod") ||
+                lowerGroup.contains("sinema") -> "MOVIE"
+            else -> "LIVE"
+        }
+    }
+
     suspend fun parseM3uStream(
         inputStream: InputStream,
         onBatchReady: suspend (List<ChannelEntity>) -> Unit
@@ -51,6 +67,7 @@ object StreamParsers {
                         "Kanal $counter"
                     }
                 } else if (!line.startsWith("#")) {
+                    val detectedType = detectContentType(line, currentGroup)
                     batch.add(
                         ChannelEntity(
                             streamId = counter.toString(),
@@ -59,6 +76,7 @@ object StreamParsers {
                             logoUrl = currentLogo,
                             streamUrl = line,
                             epgChannelId = currentEpgId,
+                            contentType = detectedType,
                             catchupDays = currentCatchup
                         )
                     )
