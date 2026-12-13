@@ -3,6 +3,7 @@ package com.orion.iptv.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.orion.iptv.data.EpisodeWithUrl
 import com.orion.iptv.data.IptvRepository
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.EpgProgramEntity
@@ -23,7 +24,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     val activePlaylist = dao.getActivePlaylist()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    // "LIVE", "MOVIE", "SERIES"
     private val _contentType = MutableStateFlow("LIVE")
     val contentType: StateFlow<String> = _contentType
 
@@ -69,12 +69,11 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage
 
-    // Dizi Bölüm Seçici Durumu
     private val _selectedSeries = MutableStateFlow<ChannelEntity?>(null)
     val selectedSeries: StateFlow<ChannelEntity?> = _selectedSeries
 
-    private val _seriesEpisodes = MutableStateFlow>>>(emptyMap())
-    val seriesEpisodes: StateFlow>>> = _seriesEpisodes
+    private val _seriesEpisodes = MutableStateFlow(emptyMap<String, List<EpisodeWithUrl>>())
+    val seriesEpisodes: StateFlow>> = _seriesEpisodes
 
     private val _isLoadingEpisodes = MutableStateFlow(false)
     val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes
@@ -112,12 +111,10 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         when (channel.contentType) {
             "SERIES" -> {
                 if (channel.streamUrl.isNotBlank()) {
-                    // M3U içinden gelen doğrudan dizi bölümü
                     _currentChannel.value = channel
                     playerManager.playStream(channel.streamUrl)
                     _isFullScreen.value = true
                 } else {
-                    // Xtream dizisi -> Sezon ve bölümleri aç
                     openSeriesDialog(channel)
                 }
             }
@@ -144,10 +141,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _seriesEpisodes.value = emptyMap()
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
-            val result = repository.getSeriesEpisodes(series.streamId)
-            result.onSuccess { map ->
-                _seriesEpisodes.value = map
-            }
+            _seriesEpisodes.value = repository.getSeriesEpisodes(series.streamId)
             _isLoadingEpisodes.value = false
         }
     }
