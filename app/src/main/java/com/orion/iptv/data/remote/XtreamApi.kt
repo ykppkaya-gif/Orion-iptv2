@@ -37,6 +37,32 @@ data class XtreamLiveStream(
     @SerializedName("tv_archive_duration") val tvArchiveDuration: Int? = 0
 )
 
+data class XtreamVodStream(
+    @SerializedName("stream_id") val streamId: Int,
+    val name: String,
+    @SerializedName("stream_icon") val streamIcon: String?,
+    @SerializedName("category_id") val categoryId: String,
+    @SerializedName("container_extension") val containerExtension: String? = "mp4"
+)
+
+data class XtreamSeriesItem(
+    @SerializedName("series_id") val seriesId: Int,
+    val name: String,
+    val cover: String?,
+    @SerializedName("category_id") val categoryId: String
+)
+
+data class XtreamSeriesInfoResponse(
+    val episodes: Map<String, List<XtreamEpisode>>?
+)
+
+data class XtreamEpisode(
+    val id: String,
+    @SerializedName("episode_num") val episodeNum: Int,
+    val title: String,
+    @SerializedName("container_extension") val containerExtension: String? = "mp4"
+)
+
 interface XtreamApiService {
     @GET("player_api.php")
     suspend fun authenticate(
@@ -57,4 +83,40 @@ interface XtreamApiService {
         @Query("password") password: String,
         @Query("action") action: String = "get_live_streams"
     ): List<XtreamLiveStream>
+
+    @GET("player_api.php")
+    suspend fun getVodCategories(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_vod_categories"
+    ): List<XtreamCategory>
+
+    @GET("player_api.php")
+    suspend fun getVodStreams(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_vod_streams"
+    ): List<XtreamVodStream>
+
+    @GET("player_api.php")
+    suspend fun getSeriesCategories(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series_categories"
+    ): List<XtreamCategory>
+
+    @GET("player_api.php")
+    suspend fun getSeries(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series"
+    ): List<XtreamSeriesItem>
+
+    @GET("player_api.php")
+    suspend fun getSeriesInfo(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("series_id") seriesId: String,
+        @Query("action") action: String = "get_series_info"
+    ): XtreamSeriesInfoResponse
 }
