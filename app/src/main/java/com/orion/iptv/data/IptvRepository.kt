@@ -5,6 +5,7 @@ import com.orion.iptv.data.local.OrionDao
 import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.parser.StreamParsers
 import com.orion.iptv.data.remote.XtreamApiService
+import com.orion.iptv.data.remote.XtreamEpisode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -38,30 +39,34 @@ class IptvRepository(private val dao: OrionDao) {
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val cleanUrl = serverUrl.trim().removeSuffix("/")
+            val user = username.trim()
+            val pass = password.trim()
             val service = createXtreamService(cleanUrl)
-            val auth = service.authenticate(username.trim(), password.trim())
+            val auth = service.authenticate(user, pass)
 
             if (auth.userInfo?.status != "Active") {
                 return@withContext Result.failure(Exception("Hesap aktif değil: ${auth.userInfo?.status}"))
             }
 
-            val categories = service.getLiveCategories(username.trim(), password.trim())
-                .associate { it.categoryId to it.categoryName }
-
-            val streams = service.getLiveStreams(username.trim(), password.trim())
-
             dao.clearAllChannels()
-
             var totalInserted = 0
-            streams.chunked(500).forEach { chunk ->
+
+            // 1. CANLI TV KANALLARI
+            val liveCategories = runCatching { service.getLiveCategories(user, pass) }
+                .getOrDefault(emptyList())
+                .associate { it.categoryId to it.categoryName }
+            val liveStreams = runCatching { service.getLiveStreams(user, pass) }.getOrDefault(emptyList())
+
+            liveStreams.chunked(500).forEach { chunk ->
                 val entities = chunk.map { stream ->
                     ChannelEntity(
                         streamId = stream.streamId.toString(),
                         name = stream.name,
-                        groupTitle = categories[stream.categoryId] ?: "Diğer",
+                        groupTitle = liveCategories[stream.categoryId] ?: "Diğer",
                         logoUrl = stream.streamIcon,
-                        streamUrl = "$cleanUrl/live/${username.trim()}/${password.trim()}/${stream.streamId}.ts",
+                        streamUrl = "$cleanUrl/live/$user/$pass/${stream.streamId}.ts",
                         epgChannelId = stream.epgChannelId,
+                        contentType = "LIVE",
                         catchupDays = stream.tvArchiveDuration ?: 0
                     )
                 }
@@ -69,14 +74,60 @@ class IptvRepository(private val dao: OrionDao) {
                 totalInserted += entities.size
             }
 
-            val epgUrl = "$cleanUrl/xmltv.php?username=${username.trim()}&password=${password.trim()}"
+            // 2. FİLMLER (VOD)
+            val vodCategories = runCatching { service.getVodCategories(user, pass) }
+                .getOrDefault(emptyList())
+                .associate { it.categoryId to it.categoryName }
+            val vodStreams = runCatching { service.getVodStreams(user, pass) }.getOrDefault(emptyList())
+
+            vodStreams.chunked(500).forEach { chunk ->
+                val entities = chunk.map { vod ->
+                    val ext = vod.containerExtension?.ifBlank { "mp4" } ?: "mp4"
+                    ChannelEntity(
+                        streamId = vod.streamId.toString(),
+                        name = vod.name,
+                        groupTitle = vodCategories[vod.categoryId] ?: "Filmler",
+                        logoUrl = vod.streamIcon,
+                        streamUrl = "$cleanUrl/movie/$user/$pass/${vod.streamId}.$ext",
+                        epgChannelId = null,
+                        contentType = "MOVIE",
+                        containerExtension = ext
+                    )
+                }
+                dao.insertChannels(entities)
+                totalInserted += entities.size
+            }
+
+            // 3. DİZİLER (SERIES)
+            val seriesCategories = runCatching { service.getSeriesCategories(user, pass) }
+                .getOrDefault(emptyList())
+                .associate { it.categoryId to it.categoryName }
+            val seriesList = runCatching { service.getSeries(user, pass) }.getOrDefault(emptyList())
+
+            seriesList.chunked(500).forEach { chunk ->
+                val entities = chunk.map { series ->
+                    ChannelEntity(
+                        streamId = series.seriesId.toString(),
+                        name = series.name,
+                        groupTitle = seriesCategories[series.categoryId] ?: "Diziler",
+                        logoUrl = series.cover,
+                        streamUrl = "", // Bölüm seçildiğinde oluşturulur
+                        epgChannelId = null,
+                        contentType = "SERIES"
+                    )
+                }
+                dao.insertChannels(entities)
+                totalInserted += entities.size
+            }
+
+            val epgUrl = "$cleanUrl/xmltv.php?username=$user&password=$pass"
             dao.insertPlaylist(
                 PlaylistEntity(
                     name = playlistName.ifBlank { "Xtream Hesabı" },
                     type = "XTREAM",
                     serverUrl = cleanUrl,
-                    username = username.trim(),
-                    password = password.trim(),
+                    username = user,
+                    password = pass,
                     epgUrl = epgUrl
                 )
             )
@@ -86,6 +137,31 @@ class IptvRepository(private val dao: OrionDao) {
             Result.failure(e)
         }
     }
+
+    suspend fun getSeriesEpisodes(seriesId: String): Result>>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val playlist = dao.getActivePlaylistSync()
+                    ?: return@withContext Result.failure(Exception("Aktif playlist bulunamadı"))
+                if (playlist.type != "XTREAM") {
+                    return@withContext Result.failure(Exception("Dizi bölümleri yalnızca Xtream hesabında desteklenir"))
+                }
+
+                val service = createXtreamService(playlist.serverUrl)
+                val info = service.getSeriesInfo(playlist.username, playlist.password, seriesId)
+                val mapped = info.episodes?.mapValues { (_, epList) ->
+                    epList.map { ep ->
+                        val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
+                        val url = "${playlist.serverUrl}/series/${playlist.username}/${playlist.password}/${ep.id}.$ext"
+                        Pair(ep, url)
+                    }
+                } ?: emptyMap()
+
+                Result.success(mapped)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
 
     suspend fun loadM3uPlaylist(
         playlistName: String,
