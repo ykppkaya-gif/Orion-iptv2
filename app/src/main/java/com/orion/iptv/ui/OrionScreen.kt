@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,11 +33,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.orion.iptv.data.local.ChannelEntity
+import com.orion.iptv.data.remote.XtreamEpisode
 import kotlinx.coroutines.delay
 
 @Composable
 fun OrionMainScreen(viewModel: OrionViewModel) {
     val activePlaylist by viewModel.activePlaylist.collectAsState()
+    val contentType by viewModel.contentType.collectAsState()
     val groups by viewModel.groups.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
     val channels by viewModel.channels.collectAsState()
@@ -49,6 +52,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isBuffering by viewModel.playerManager.isBuffering.collectAsState()
     val playerError by viewModel.playerManager.playerError.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+
+    val selectedSeries by viewModel.selectedSeries.collectAsState()
+    val seriesEpisodes by viewModel.seriesEpisodes.collectAsState()
+    val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
 
     var showOsd by remember { mutableStateOf(true) }
 
@@ -70,19 +77,40 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             .background(Color(0xFF090D16))
             .onPreviewKeyEvent { keyEvent ->
                 if (isFullScreen && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                            viewModel.switchChannelRelative(-1)
+                            if (!isVod) viewModel.switchChannelRelative(-1)
                             showOsd = true
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            viewModel.switchChannelRelative(1)
+                            if (!isVod) viewModel.switchChannelRelative(1)
                             showOsd = true
                             true
                         }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (isVod) {
+                                val pos = (viewModel.playerManager.exoPlayer.currentPosition - 15000L).coerceAtLeast(0L)
+                                viewModel.playerManager.exoPlayer.seekTo(pos)
+                                showOsd = true
+                                true
+                            } else false
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (isVod) {
+                                val pos = viewModel.playerManager.exoPlayer.currentPosition + 15000L
+                                viewModel.playerManager.exoPlayer.seekTo(pos)
+                                showOsd = true
+                                true
+                            } else false
+                        }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            showOsd = !showOsd
+                            if (isVod && showOsd) {
+                                viewModel.playerManager.togglePlayPause()
+                            } else {
+                                showOsd = !showOsd
+                            }
                             true
                         }
                         else -> false
@@ -93,7 +121,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             }
     ) {
         if (isFullScreen) {
-            // TAM EKRAN OYNATICI MODU
             Box(modifier = Modifier.fillMaxSize().focusable()) {
                 VideoSurface(viewModel)
 
@@ -104,8 +131,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     )
                 }
 
-                // Alt Bilgi Çubuğu (OSD)
                 if (showOsd && currentChannel != null) {
+                    val isVod = currentChannel!!.contentType != "LIVE"
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -122,16 +149,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = currentChannel!!.groupTitle,
+                                text = if (isVod) "VOD / Film-Dizi" else currentChannel!!.groupTitle,
                                 color = Color(0xFF38BDF8),
                                 fontSize = 14.sp
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = currentEpg?.title ?: "Şu anki program bilgisi mevcut değil",
+                            text = if (isVod) "Sol/Sağ Tuş: 15 sn Sar • OK Tuşu: Duraklat/Oynat • Geri: Çıkış"
+                            else (currentEpg?.title ?: "Şu anki program bilgisi mevcut değil"),
                             color = Color(0xFFCBD5E1),
-                            fontSize = 16.sp
+                            fontSize = 15.sp
                         )
                         if (playerError != null) {
                             Text(text = playerError!!, color = Color(0xFFF87171), fontSize = 13.sp)
@@ -140,19 +168,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TIVIMATE TARZI 3 SÜTUNLU ANA EKRAN
             Row(modifier = Modifier.fillMaxSize()) {
-                // 1. SÜTUN: KATEGORİLER VE MENÜ
+                // 1. SÜTUN: ANA MODLAR (CANLI / FİLM / DİZİ) VE KATEGORİLER
                 Column(
                     modifier = Modifier
-                        .width(230.dp)
+                        .width(250.dp)
                         .fillMaxHeight()
                         .background(Color(0xFF0F172A))
                         .padding(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                     ) {
                         Text(
                             text = "ORION IPTV",
@@ -166,11 +193,37 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
                     }
 
+                    // CANLI TV / FİLMLER / DİZİLER SEKMELERİ
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    ) {
+                        ContentTypeTab("Canlı", contentType == "LIVE", Modifier.weight(1f)) {
+                            viewModel.selectContentType("LIVE")
+                        }
+                        ContentTypeTab("Film", contentType == "MOVIE", Modifier.weight(1f)) {
+                            viewModel.selectContentType("MOVIE")
+                        }
+                        ContentTypeTab("Dizi", contentType == "SERIES", Modifier.weight(1f)) {
+                            viewModel.selectContentType("SERIES")
+                        }
+                    }
+
                     // Arama Kutusu
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = { Text("Kanal ara...", fontSize = 12.sp, color = Color.Gray) },
+                        placeholder = {
+                            Text(
+                                text = when (contentType) {
+                                    "MOVIE" -> "Film ara..."
+                                    "SERIES" -> "Dizi ara..."
+                                    else -> "Kanal ara..."
+                                },
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -199,7 +252,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // 2. SÜTUN: KANAL LİSTESİ
+                // 2. SÜTUN: KANAL / FİLM / DİZİ LİSTESİ
                 Column(
                     modifier = Modifier
                         .width(340.dp)
@@ -208,8 +261,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = if (searchQuery.isNotBlank()) "Arama: $searchQuery"
-                        else if (selectedGroup == "FAVORITES") "Favori Kanallar (${channels.size})"
+                        text = if (searchQuery.isNotBlank()) "Arama: $searchQuery (${channels.size})"
+                        else if (selectedGroup == "FAVORITES") "Favoriler (${channels.size})"
                         else "$selectedGroup (${channels.size})",
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
@@ -221,7 +274,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = if (activePlaylist == null) "Başlamak için sağ üstten\nliste ekleyin"
-                                else "Bu kategoride kanal yok",
+                                else "Bu kategoride içerik bulunamadı",
                                 color = Color.Gray,
                                 fontSize = 14.sp
                             )
@@ -240,14 +293,13 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // 3. SÜTUN: CANLI ÖNİZLEME VE EPG BİLGİSİ
+                // 3. SÜTUN: CANLI ÖNİZLEME VE BİLGİ KARTI
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .padding(16.dp)
                 ) {
-                    // Küçük Canlı Yayın Ekranı
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -273,20 +325,30 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    Icons.Default.Tv,
+                                    imageVector = when (contentType) {
+                                        "MOVIE" -> Icons.Default.Movie
+                                        "SERIES" -> Icons.Default.VideoLibrary
+                                        else -> Icons.Default.Tv
+                                    },
                                     contentDescription = null,
                                     tint = Color(0xFF38BDF8),
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("İzlemek için bir kanal seçin", color = Color.Gray)
+                                Text(
+                                    text = when (contentType) {
+                                        "MOVIE" -> "İzlemek için bir film seçin"
+                                        "SERIES" -> "Bölümlerini görmek için bir dizi seçin"
+                                        else -> "İzlemek için bir kanal seçin"
+                                    },
+                                    color = Color.Gray
+                                )
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Seçili Kanal EPG ve Kontrol Kartı
                     if (currentChannel != null) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
@@ -312,20 +374,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}",
+                                    text = if (currentChannel!!.contentType == "LIVE")
+                                        "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}"
+                                    else "Kategori: ${currentChannel!!.groupTitle}",
                                     color = Color(0xFF38BDF8),
                                     fontSize = 15.sp
                                 )
-                                if (!currentEpg?.description.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = currentEpg!!.description!!,
-                                        color = Color(0xFF94A3B8),
-                                        fontSize = 13.sp,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     } else if (activePlaylist == null) {
@@ -341,6 +395,19 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
             }
+        }
+
+        // DİZİ SEZON / BÖLÜM SEÇİCİ PENCERESİ
+        if (selectedSeries != null) {
+            SeriesEpisodeDialog(
+                series = selectedSeries!!,
+                episodesMap = seriesEpisodes,
+                isLoading = isLoadingEpisodes,
+                onDismiss = { viewModel.closeSeriesDialog() },
+                onEpisodeSelected = { ep, url ->
+                    viewModel.playEpisode(selectedSeries!!.name, ep, url)
+                }
+            )
         }
 
         // PLAYLIST / XTREAM KURULUM PENCERESİ
@@ -359,6 +426,104 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             )
         }
     }
+}
+
+@Composable
+fun ContentTypeTab(label: String, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isSelected -> Color(0xFF1D4ED8)
+        else -> Color(0xFF1E293B)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+fun SeriesEpisodeDialog(
+    series: ChannelEntity,
+    episodesMap: Map<String, List<Pair<XtreamEpisode, String>>>,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onEpisodeSelected: (XtreamEpisode, String) -> Unit
+) {
+    val seasons = remember(episodesMap) { episodesMap.keys.toList() }
+    var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull() ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F172A),
+        title = {
+            Text(text = series.name, color = Color.White, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color(0xFF38BDF8))
+                }
+            } else if (seasons.isEmpty()) {
+                Text("Bu diziye ait bölüm bulunamadı.", color = Color.Gray)
+            } else {
+                Column(modifier = Modifier.heightIn(max = 350.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons) { season ->
+                            FilterChip(
+                                selected = selectedSeason == season,
+                                onClick = { selectedSeason = season },
+                                label = { Text("$season. Sezon") }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val currentEpisodes = episodesMap[selectedSeason].orEmpty()
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(currentEpisodes) { (ep, url) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable { onEpisodeSelected(ep, url) }
+                                    .padding(12.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF38BDF8))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${ep.episodeNum}. Bölüm - ${ep.title}",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Kapat", color = Color(0xFF38BDF8))
+            }
+        }
+    )
 }
 
 @Composable
@@ -438,9 +603,9 @@ fun ChannelItemRow(
         AsyncImage(
             model = channel.logoUrl,
             contentDescription = channel.name,
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(36.dp)
+                .size(width = 38.dp, height = if (channel.contentType == "LIVE") 38.dp else 52.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFF1E293B))
         )
@@ -450,7 +615,7 @@ fun ChannelItemRow(
             color = Color.White,
             fontSize = 14.sp,
             fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
