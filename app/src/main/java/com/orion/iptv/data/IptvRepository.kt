@@ -14,6 +14,11 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
+data class EpisodeWithUrl(
+    val episode: XtreamEpisode,
+    val streamUrl: String
+)
+
 class IptvRepository(private val dao: OrionDao) {
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -135,28 +140,23 @@ class IptvRepository(private val dao: OrionDao) {
         }
     }
 
-    suspend fun getSeriesEpisodes(seriesId: String): Result>>> =
+    suspend fun getSeriesEpisodes(seriesId: String): Map<String, List<EpisodeWithUrl>> =
         withContext(Dispatchers.IO) {
             try {
-                val playlist = dao.getActivePlaylistSync()
-                    ?: return@withContext Result.failure(Exception("Aktif playlist bulunamadı"))
-                if (playlist.type != "XTREAM") {
-                    return@withContext Result.failure(Exception("Dizi bölümleri yalnızca Xtream hesabında desteklenir"))
-                }
+                val playlist = dao.getActivePlaylistSync() ?: return@withContext emptyMap()
+                if (playlist.type != "XTREAM") return@withContext emptyMap()
 
                 val service = createXtreamService(playlist.serverUrl)
                 val info = service.getSeriesInfo(playlist.username, playlist.password, seriesId)
-                val mapped = info.episodes?.mapValues { (_, epList) ->
+                info.episodes?.mapValues { (_, epList) ->
                     epList.map { ep ->
                         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
                         val url = "${playlist.serverUrl}/series/${playlist.username}/${playlist.password}/${ep.id}.$ext"
-                        Pair(ep, url)
+                        EpisodeWithUrl(ep, url)
                     }
                 } ?: emptyMap()
-
-                Result.success(mapped)
             } catch (e: Exception) {
-                Result.failure(e)
+                emptyMap()
             }
         }
 
