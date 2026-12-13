@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "channels",
     indices = [
-        Index(value = ["groupTitle"]),
+        Index(value = ["contentType", "groupTitle"]),
         Index(value = ["name"]),
         Index(value = ["epgChannelId"])
     ]
@@ -20,6 +20,8 @@ data class ChannelEntity(
     val logoUrl: String?,
     val streamUrl: String,
     val epgChannelId: String?,
+    val contentType: String = "LIVE", // "LIVE", "MOVIE", "SERIES"
+    val containerExtension: String = "mp4",
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val catchupDays: Int = 0
