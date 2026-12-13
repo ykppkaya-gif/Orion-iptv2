@@ -54,7 +54,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val searchQuery by viewModel.searchQuery.collectAsState()
 
     val selectedSeries by viewModel.selectedSeries.collectAsState()
-    val seriesEpisodes by viewModel.seriesEpisodes.collectAsState()
+    val seriesSeasons by viewModel.seriesSeasons.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
 
     var showOsd by remember { mutableStateOf(true) }
@@ -169,7 +169,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             }
         } else {
             Row(modifier = Modifier.fillMaxSize()) {
-                // 1. SÜTUN: ANA MODLAR (CANLI / FİLM / DİZİ) VE KATEGORİLER
                 Column(
                     modifier = Modifier
                         .width(250.dp)
@@ -193,7 +192,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
                     }
 
-                    // CANLI TV / FİLMLER / DİZİLER SEKMELERİ
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
@@ -209,7 +207,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
                     }
 
-                    // Arama Kutusu
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
@@ -252,7 +249,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // 2. SÜTUN: KANAL / FİLM / DİZİ LİSTESİ
                 Column(
                     modifier = Modifier
                         .width(340.dp)
@@ -293,7 +289,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // 3. SÜTUN: CANLI ÖNİZLEME VE BİLGİ KARTI
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -397,11 +392,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             }
         }
 
-        // DİZİ SEZON / BÖLÜM SEÇİCİ PENCERESİ
         if (selectedSeries != null) {
             SeriesEpisodeDialog(
                 series = selectedSeries!!,
-                episodesMap = seriesEpisodes,
+                seasons = seriesSeasons,
                 isLoading = isLoadingEpisodes,
                 onDismiss = { viewModel.closeSeriesDialog() },
                 onEpisodeSelected = { ep, url ->
@@ -410,7 +404,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             )
         }
 
-        // PLAYLIST / XTREAM KURULUM PENCERESİ
         if (showSetupDialog || (activePlaylist == null && !isLoading)) {
             PlaylistSetupDialog(
                 isLoading = isLoading,
@@ -458,13 +451,12 @@ fun ContentTypeTab(label: String, isSelected: Boolean, modifier: Modifier = Modi
 @Composable
 fun SeriesEpisodeDialog(
     series: ChannelEntity,
-    episodesMap: Map<String, List<Pair<XtreamEpisode, String>>>,
+    seasons: List<SeasonGroup>,
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onEpisodeSelected: (XtreamEpisode, String) -> Unit
 ) {
-    val seasons = remember(episodesMap) { episodesMap.keys.toList() }
-    var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull() ?: "") }
+    var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull()?.seasonNumber ?: "") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -482,18 +474,20 @@ fun SeriesEpisodeDialog(
             } else {
                 Column(modifier = Modifier.heightIn(max = 350.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons) { season ->
+                        items(seasons) { sg ->
                             FilterChip(
-                                selected = selectedSeason == season,
-                                onClick = { selectedSeason = season },
-                                label = { Text("$season. Sezon") }
+                                selected = selectedSeason == sg.seasonNumber,
+                                onClick = { selectedSeason = sg.seasonNumber },
+                                label = { Text("${sg.seasonNumber}. Sezon") }
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    val currentEpisodes = episodesMap[selectedSeason].orEmpty()
+                    val currentEpisodes = seasons.find { it.seasonNumber == selectedSeason }?.episodes.orEmpty()
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(currentEpisodes) { (ep, url) ->
+                        items(currentEpisodes) { item ->
+                            val ep = item.episode
+                            val url = item.streamUrl
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
