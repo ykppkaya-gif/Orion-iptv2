@@ -7,6 +7,7 @@ import com.orion.iptv.data.IptvRepository
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.EpgProgramEntity
 import com.orion.iptv.data.local.OrionDatabase
+import com.orion.iptv.data.remote.XtreamEpisode
 import com.orion.iptv.player.OrionPlayerManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -22,24 +23,30 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     val activePlaylist = dao.getActivePlaylist()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    // "LIVE", "MOVIE", "SERIES"
+    private val _contentType = MutableStateFlow("LIVE")
+    val contentType: StateFlow<String> = _contentType
+
     private val _selectedGroup = MutableStateFlow("FAVORITES")
     val selectedGroup: StateFlow<String> = _selectedGroup
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
-    val groups: StateFlow<List<String>> = dao.getVisibleGroups()
+    val groups: StateFlow<List<String>> = _contentType
+        .flatMapLatest { type -> dao.getVisibleGroupsByType(type) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val channels: StateFlow<List<ChannelEntity>> = combine(
+        _contentType,
         _selectedGroup,
         _searchQuery
-    ) { group, query -> Pair(group, query) }
-        .flatMapLatest { (group, query) ->
+    ) { type, group, query -> Triple(type, group, query) }
+        .flatMapLatest { (type, group, query) ->
             when {
-                query.isNotBlank() -> dao.searchChannels(query)
-                group == "FAVORITES" -> dao.getFavoriteChannels()
-                else -> dao.getChannelsByGroup(group)
+                query.isNotBlank() -> dao.searchChannelsByType(type, query)
+                group == "FAVORITES" -> dao.getFavoriteChannelsByType(type)
+                else -> dao.getChannelsByTypeAndGroup(type, group)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -62,17 +69,34 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage
 
+    // Dizi Bölüm Seçici Durumu
+    private val _selectedSeries = MutableStateFlow<ChannelEntity?>(null)
+    val selectedSeries: StateFlow<ChannelEntity?> = _selectedSeries
+
+    private val _seriesEpisodes = MutableStateFlow>>>(emptyMap())
+    val seriesEpisodes: StateFlow>>> = _seriesEpisodes
+
+    private val _isLoadingEpisodes = MutableStateFlow(false)
+    val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes
+
     init {
         viewModelScope.launch {
             groups.collect { list ->
                 if (list.isNotEmpty() && _selectedGroup.value == "FAVORITES") {
-                    val favs = dao.getFavoriteChannels().first()
+                    val favs = dao.getFavoriteChannelsByType(_contentType.value).first()
                     if (favs.isEmpty()) {
                         _selectedGroup.value = list.first()
                     }
                 }
             }
         }
+    }
+
+    fun selectContentType(type: String) {
+        if (_contentType.value == type) return
+        _contentType.value = type
+        _searchQuery.value = ""
+        _selectedGroup.value = "FAVORITES"
     }
 
     fun selectGroup(group: String) {
@@ -85,20 +109,75 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onChannelClicked(channel: ChannelEntity) {
-        if (_currentChannel.value?.id == channel.id) {
-            // Aynı kanala tekrar basıldıysa tam ekrana geç
-            _isFullScreen.value = true
-        } else {
-            _currentChannel.value = channel
-            playerManager.playStream(channel.streamUrl)
-            loadEpgForChannel(channel)
+        when (channel.contentType) {
+            "SERIES" -> {
+                if (channel.streamUrl.isNotBlank()) {
+                    // M3U içinden gelen doğrudan dizi bölümü
+                    _currentChannel.value = channel
+                    playerManager.playStream(channel.streamUrl)
+                    _isFullScreen.value = true
+                } else {
+                    // Xtream dizisi -> Sezon ve bölümleri aç
+                    openSeriesDialog(channel)
+                }
+            }
+            "MOVIE" -> {
+                _currentChannel.value = channel
+                _currentEpg.value = null
+                playerManager.playStream(channel.streamUrl)
+                _isFullScreen.value = true
+            }
+            else -> {
+                if (_currentChannel.value?.id == channel.id) {
+                    _isFullScreen.value = true
+                } else {
+                    _currentChannel.value = channel
+                    playerManager.playStream(channel.streamUrl)
+                    loadEpgForChannel(channel)
+                }
+            }
         }
+    }
+
+    private fun openSeriesDialog(series: ChannelEntity) {
+        _selectedSeries.value = series
+        _seriesEpisodes.value = emptyMap()
+        _isLoadingEpisodes.value = true
+        viewModelScope.launch {
+            val result = repository.getSeriesEpisodes(series.streamId)
+            result.onSuccess { map ->
+                _seriesEpisodes.value = map
+            }
+            _isLoadingEpisodes.value = false
+        }
+    }
+
+    fun closeSeriesDialog() {
+        _selectedSeries.value = null
+        _seriesEpisodes.value = emptyMap()
+    }
+
+    fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
+        val epChannel = ChannelEntity(
+            streamId = episode.id,
+            name = "$seriesName - B${episode.episodeNum}: ${episode.title}",
+            groupTitle = "Dizi",
+            logoUrl = _selectedSeries.value?.logoUrl,
+            streamUrl = streamUrl,
+            epgChannelId = null,
+            contentType = "SERIES"
+        )
+        closeSeriesDialog()
+        _currentChannel.value = epChannel
+        _currentEpg.value = null
+        playerManager.playStream(streamUrl)
+        _isFullScreen.value = true
     }
 
     fun switchChannelRelative(offset: Int) {
         val list = channels.value
         val current = _currentChannel.value ?: return
-        if (list.isEmpty()) return
+        if (list.isEmpty() || current.contentType != "LIVE") return
         val index = list.indexOfFirst { it.id == current.id }
         if (index != -1) {
             val nextIndex = (index + offset + list.size) % list.size
@@ -129,15 +208,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun hideGroup(group: String) {
-        viewModelScope.launch {
-            dao.setGroupVisibility(group, true)
-            if (_selectedGroup.value == group) {
-                _selectedGroup.value = groups.value.firstOrNull { it != group } ?: "FAVORITES"
-            }
-        }
-    }
-
     fun setFullScreen(fullScreen: Boolean) {
         _isFullScreen.value = fullScreen
     }
@@ -149,10 +219,10 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     fun loginXtream(name: String, url: String, user: String, pass: String) {
         viewModelScope.launch {
             _isLoading.value = true
-            _statusMessage.value = "Xtream sunucusuna bağlanılıyor..."
+            _statusMessage.value = "Canlı TV, Filmler ve Diziler yükleniyor..."
             val result = repository.loginWithXtream(name, url, user, pass)
             result.onSuccess { count ->
-                _statusMessage.value = "$count kanal yüklendi. EPG güncelleniyor..."
+                _statusMessage.value = "$count içerik yüklendi. EPG güncelleniyor..."
                 _showSetupDialog.value = false
                 val cleanUrl = url.trim().removeSuffix("/")
                 repository.syncEpg("$cleanUrl/xmltv.php?username=${user.trim()}&password=${pass.trim()}")
@@ -170,7 +240,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = "M3U listesi indiriliyor..."
             val result = repository.loadM3uPlaylist(name, m3uUrl, epgUrl)
             result.onSuccess { count ->
-                _statusMessage.value = "$count kanal yüklendi."
+                _statusMessage.value = "$count içerik yüklendi."
                 _showSetupDialog.value = false
                 if (epgUrl.isNotBlank()) {
                     repository.syncEpg(epgUrl)
