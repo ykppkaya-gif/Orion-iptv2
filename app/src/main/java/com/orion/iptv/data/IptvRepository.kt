@@ -51,7 +51,6 @@ class IptvRepository(private val dao: OrionDao) {
             dao.clearAllChannels()
             var totalInserted = 0
 
-            // 1. CANLI TV KANALLARI
             val liveCategories = runCatching { service.getLiveCategories(user, pass) }
                 .getOrDefault(emptyList())
                 .associate { it.categoryId to it.categoryName }
@@ -74,7 +73,6 @@ class IptvRepository(private val dao: OrionDao) {
                 totalInserted += entities.size
             }
 
-            // 2. FİLMLER (VOD)
             val vodCategories = runCatching { service.getVodCategories(user, pass) }
                 .getOrDefault(emptyList())
                 .associate { it.categoryId to it.categoryName }
@@ -98,7 +96,6 @@ class IptvRepository(private val dao: OrionDao) {
                 totalInserted += entities.size
             }
 
-            // 3. DİZİLER (SERIES)
             val seriesCategories = runCatching { service.getSeriesCategories(user, pass) }
                 .getOrDefault(emptyList())
                 .associate { it.categoryId to it.categoryName }
@@ -111,7 +108,7 @@ class IptvRepository(private val dao: OrionDao) {
                         name = series.name,
                         groupTitle = seriesCategories[series.categoryId] ?: "Diziler",
                         logoUrl = series.cover,
-                        streamUrl = "", // Bölüm seçildiğinde oluşturulur
+                        streamUrl = "",
                         epgChannelId = null,
                         contentType = "SERIES"
                     )
