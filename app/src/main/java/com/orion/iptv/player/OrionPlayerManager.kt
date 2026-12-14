@@ -2,6 +2,7 @@ package com.orion.iptv.player
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -9,8 +10,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -36,20 +39,41 @@ class OrionPlayerManager(context: Context) {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                2000,  // Min buffer (hızlı kanal geçişi için düşük)
-                15000, // Max buffer
-                1000,  // Oynatmaya başlama tamponu (1 saniye)
-                2000   // Yeniden tamponlama sonrası başlama
+                2000,
+                15000,
+                1000,
+                2000
             )
             .build()
 
-        exoPlayer = ExoPlayer.Builder(context)
+        // AC3 / EAC3 / DTS gibi lisanslı ses formatlarını yazılımsal olarak çözmek için
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+
+        // Sesi olmayan veya bozuk ses izini atlayıp çalışan ses izini seçmek için
+        val trackSelector = DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setExceedAudioConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .build()
+        }
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        exoPlayer = ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
             .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
             .build()
             .apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 playWhenReady = true
+                volume = 1.0f
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         _isBuffering.value = playbackState == Player.STATE_BUFFERING
@@ -60,8 +84,7 @@ class OrionPlayerManager(context: Context) {
 
                     override fun onPlayerError(error: PlaybackException) {
                         _playerError.value = "Yayın hatası (${error.errorCodeName}) - Yeniden bağlanılıyor..."
-                        // Otomatik yeniden deneme
-                        currentUrl?.let { url ->
+                        currentUrl?.let {
                             prepare()
                             play()
                         }
