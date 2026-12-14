@@ -56,6 +56,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isBuffering by viewModel.playerManager.isBuffering.collectAsState()
     val playerError by viewModel.playerManager.playerError.collectAsState()
     val audioTracks by viewModel.playerManager.audioTracks.collectAsState()
+    val subtitleTracks by viewModel.playerManager.subtitleTracks.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
 
     val selectedSeries by viewModel.selectedSeries.collectAsState()
@@ -64,20 +65,21 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
     var showOsd by remember { mutableStateOf(true) }
     var showAudioDialog by remember { mutableStateOf(false) }
+    var showSubtitleDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentChannel, isFullScreen) {
         if (isFullScreen) {
             showOsd = true
             delay(5000)
-            if (!showAudioDialog) showOsd = false
+            if (!showAudioDialog && !showSubtitleDialog) showOsd = false
         }
     }
 
     BackHandler(enabled = isFullScreen) {
-        if (showAudioDialog) {
-            showAudioDialog = false
-        } else {
-            viewModel.setFullScreen(false)
+        when {
+            showAudioDialog -> showAudioDialog = false
+            showSubtitleDialog -> showSubtitleDialog = false
+            else -> viewModel.setFullScreen(false)
         }
     }
 
@@ -86,7 +88,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             .fillMaxSize()
             .background(Color(0xFF090D16))
             .onPreviewKeyEvent { keyEvent ->
-                if (isFullScreen && !showAudioDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                if (isFullScreen && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
@@ -166,7 +168,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             .background(Color(0xDD0B1120))
                             .padding(20.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = currentChannel!!.name,
                                 color = Color.White,
@@ -182,8 +187,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
                                 ) {
                                     Icon(Icons.Default.Audiotrack, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Ses Dili (${audioTracks.size})")
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Ses (${audioTracks.size})")
+                                }
+                            }
+                            if (subtitleTracks.isNotEmpty()) {
+                                Button(
+                                    onClick = { showSubtitleDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                ) {
+                                    Icon(Icons.Default.Subtitles, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Altyazı (${subtitleTracks.size})")
                                 }
                             }
                         }
@@ -274,7 +289,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 AlertDialog(
                     onDismissRequest = { showAudioDialog = false },
                     containerColor = Color(0xFF0F172A),
-                    title = { Text("Ses İzi Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
+                    title = { Text("Ses Dili Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
                     text = {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(audioTracks) { track ->
@@ -303,6 +318,68 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     },
                     confirmButton = {
                         TextButton(onClick = { showAudioDialog = false }) {
+                            Text("Kapat", color = Color(0xFF38BDF8))
+                        }
+                    }
+                )
+            }
+
+            if (showSubtitleDialog) {
+                val noneSelected = subtitleTracks.none { it.isSelected }
+                AlertDialog(
+                    onDismissRequest = { showSubtitleDialog = false },
+                    containerColor = Color(0xFF0F172A),
+                    title = { Text("Altyazı Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (noneSelected) Color(0xFF1D4ED8) else Color(0xFF1E293B))
+                                        .clickable {
+                                            viewModel.playerManager.selectSubtitleTrack(null)
+                                            showSubtitleDialog = false
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (noneSelected) Icons.Default.CheckCircle else Icons.Default.SubtitlesOff,
+                                        contentDescription = null,
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(text = "Altyazı Kapalı", color = Color.White, fontSize = 15.sp)
+                                }
+                            }
+                            items(subtitleTracks) { track ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (track.isSelected) Color(0xFF1D4ED8) else Color(0xFF1E293B))
+                                        .clickable {
+                                            viewModel.playerManager.selectSubtitleTrack(track)
+                                            showSubtitleDialog = false
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Subtitles,
+                                        contentDescription = null,
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showSubtitleDialog = false }) {
                             Text("Kapat", color = Color(0xFF38BDF8))
                         }
                     }
@@ -451,3 +528,470 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             VideoSurface(viewModel)
                             if (isBuffering) {
                                 CircularProgressIndicator(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    color = Color(0xFF38BDF8)
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = when (contentType) {
+                                        "MOVIE" -> Icons.Default.Movie
+                                        "SERIES" -> Icons.Default.VideoLibrary
+                                        else -> Icons.Default.Tv
+                                    },
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = when (contentType) {
+                                        "MOVIE" -> "İzlemek için bir film seçin"
+                                        "SERIES" -> "Bölümlerini görmek için bir dizi seçin"
+                                        else -> "İzlemek için bir kanal seçin"
+                                    },
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    if (currentChannel != null) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = currentChannel!!.name,
+                                        color = Color.White,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = { viewModel.setFullScreen(true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                    ) {
+                                        Icon(Icons.Default.Fullscreen, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Tam Ekran")
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = if (currentChannel!!.contentType == "LIVE")
+                                        "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}"
+                                    else "Kategori: ${currentChannel!!.groupTitle}",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    } else if (activePlaylist == null) {
+                        Button(
+                            onClick = { viewModel.openSetupDialog(true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Xtream Codes veya M3U Listesi Ekle", fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedSeries != null) {
+            SeriesEpisodeDialog(
+                series = selectedSeries!!,
+                seasons = seriesSeasons,
+                isLoading = isLoadingEpisodes,
+                onDismiss = { viewModel.closeSeriesDialog() },
+                onEpisodeSelected = { ep, url ->
+                    viewModel.playEpisode(selectedSeries!!.name, ep, url)
+                }
+            )
+        }
+
+        if (showSetupDialog || (activePlaylist == null && !isLoading)) {
+            PlaylistSetupDialog(
+                isLoading = isLoading,
+                statusMessage = statusMessage,
+                canDismiss = activePlaylist != null,
+                onDismiss = { viewModel.openSetupDialog(false) },
+                onXtreamSubmit = { name, url, user, pass ->
+                    viewModel.loginXtream(name, url, user, pass)
+                },
+                onM3uSubmit = { name, m3uUrl, epgUrl ->
+                    viewModel.loadM3u(name, m3uUrl, epgUrl)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun ContentTypeTab(label: String, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isSelected -> Color(0xFF1D4ED8)
+        else -> Color(0xFF1E293B)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+fun SeriesEpisodeDialog(
+    series: ChannelEntity,
+    seasons: List<SeasonGroup>,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onEpisodeSelected: (XtreamEpisode, String) -> Unit
+) {
+    var selectedSeason by remember(seasons) { mutableStateOf(seasons.firstOrNull()?.seasonNumber ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F172A),
+        title = {
+            Text(text = series.name, color = Color.White, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color(0xFF38BDF8))
+                }
+            } else if (seasons.isEmpty()) {
+                Text("Bu diziye ait bölüm bulunamadı.", color = Color.Gray)
+            } else {
+                Column(modifier = Modifier.heightIn(max = 350.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons) { sg ->
+                            FilterChip(
+                                selected = selectedSeason == sg.seasonNumber,
+                                onClick = { selectedSeason = sg.seasonNumber },
+                                label = { Text("${sg.seasonNumber}. Sezon") }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val currentEpisodes = seasons.find { it.seasonNumber == selectedSeason }?.episodes.orEmpty()
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(currentEpisodes) { item ->
+                            val ep = item.episode
+                            val url = item.streamUrl
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .clickable { onEpisodeSelected(ep, url) }
+                                    .padding(12.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF38BDF8))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${ep.episodeNum}. Bölüm - ${ep.title}",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Kapat", color = Color(0xFF38BDF8))
+            }
+        }
+    )
+}
+
+@Composable
+fun VideoSurface(viewModel: OrionViewModel) {
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                player = viewModel.playerManager.exoPlayer
+                useController = false
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+@Composable
+fun GroupItemRow(title: String, isSelected: Boolean, onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isSelected -> Color(0xFF1E293B)
+        else -> Color.Transparent
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = title,
+            color = if (isFocused || isSelected) Color.White else Color(0xFFCBD5E1),
+            fontSize = 14.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun ChannelItemRow(
+    channel: ChannelEntity,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onFavoriteToggle: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isPlaying -> Color(0xFF1E3A8A)
+        else -> Color(0xFF0F172A)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .border(
+                BorderStroke(if (isFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                RoundedCornerShape(8.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        AsyncImage(
+            model = channel.logoUrl,
+            contentDescription = channel.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(width = 38.dp, height = if (channel.contentType == "LIVE") 38.dp else 52.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF1E293B))
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = channel.name,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onFavoriteToggle, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = "Favori",
+                tint = if (channel.isFavorite) Color(0xFFFACC15) else Color.Gray
+            )
+        }
+    }
+}
+
+@Composable
+fun PlaylistSetupDialog(
+    isLoading: Boolean,
+    statusMessage: String?,
+    canDismiss: Boolean,
+    onDismiss: () -> Unit,
+    onXtreamSubmit: (String, String, String, String) -> Unit,
+    onM3uSubmit: (String, String, String) -> Unit
+) {
+    var tabIndex by remember { mutableIntStateOf(0) }
+    var name by remember { mutableStateOf("Orion TV") }
+    var serverUrl by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var m3uUrl by remember { mutableStateOf("") }
+    var epgUrl by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (canDismiss && !isLoading) onDismiss() },
+        containerColor = Color(0xFF0F172A),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("IPTV Ekle:", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                FilterChip(
+                    selected = tabIndex == 0,
+                    onClick = { tabIndex = 0 },
+                    label = { Text("Xtream API") }
+                )
+                FilterChip(
+                    selected = tabIndex == 1,
+                    onClick = { tabIndex = 1 },
+                    label = { Text("M3U Linki") }
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 200.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (tabIndex == 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("Liste Adı") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        )
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("Sunucu URL (http://...)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.5f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("Kullanıcı Adı") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Şifre") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                        )
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Liste Adı") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                    )
+                    OutlinedTextField(
+                        value = m3uUrl,
+                        onValueChange = { m3uUrl = it },
+                        label = { Text("M3U / M3U8 URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                    )
+                    OutlinedTextField(
+                        value = epgUrl,
+                        onValueChange = { epgUrl = it },
+                        label = { Text("EPG XMLTV URL (İsteğe Bağlı)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+                    )
+                }
+
+                if (statusMessage != null) {
+                    Text(text = statusMessage, color = Color(0xFF38BDF8), fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isLoading,
+                onClick = {
+                    if (tabIndex == 0) {
+                        onXtreamSubmit(name, serverUrl, username, password)
+                    } else {
+                        onM3uSubmit(name, m3uUrl, epgUrl)
+                    }
+                }
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White)
+                } else {
+                    Text("Bağlan ve Yükle")
+                }
+            }
+        },
+        dismissButton = {
+            if (canDismiss && !isLoading) {
+                TextButton(onClick = onDismiss) {
+                    Text("İptal", color = Color.Gray)
+                }
+            }
+        }
+    )
+}
+
+private fun formatDuration(ms: Long): String {
+    val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(ms)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
