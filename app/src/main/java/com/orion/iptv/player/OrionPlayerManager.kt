@@ -20,7 +20,7 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-data class AudioTrackOption(
+data class MediaTrackOption(
     val id: String,
     val label: String,
     val groupIndex: Int,
@@ -37,8 +37,11 @@ class OrionPlayerManager(context: Context) {
     private val _playerError = MutableStateFlow<String?>(null)
     val playerError: StateFlow<String?> = _playerError
 
-    private val _audioTracks = MutableStateFlow<List<AudioTrackOption>>(emptyList())
-    val audioTracks: StateFlow<List<AudioTrackOption>> = _audioTracks
+    private val _audioTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
+    val audioTracks: StateFlow<List<MediaTrackOption>> = _audioTracks
+
+    private val _subtitleTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
+    val subtitleTracks: StateFlow<List<MediaTrackOption>> = _subtitleTracks
 
     private var currentUrl: String? = null
     private var lastTracks: Tracks = Tracks.EMPTY
@@ -53,15 +56,9 @@ class OrionPlayerManager(context: Context) {
             .setAllowCrossProtocolRedirects(true)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                3000,
-                30000,
-                1500,
-                3000
-            )
+            .setBufferDurationsMs(3000, 30000, 1500, 3000)
             .build()
 
-        // 4K VOD filmlerdeki EAC3, AC3, DTS, TrueHD sesleri yazılımsal FFmpeg ile öncelikli çöz
         val renderersFactory = NextRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
@@ -69,6 +66,7 @@ class OrionPlayerManager(context: Context) {
         val trackSelector = DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
                 .setPreferredAudioLanguages("tur", "tr", "eng", "en")
+                .setPreferredTextLanguages("tur", "tr")
                 .setExceedAudioConstraintsIfNecessary(true)
                 .setExceedRendererCapabilitiesIfNecessary(true)
                 .build()
@@ -99,7 +97,7 @@ class OrionPlayerManager(context: Context) {
 
                     override fun onTracksChanged(tracks: Tracks) {
                         lastTracks = tracks
-                        updateAudioTrackList(tracks)
+                        updateTrackLists(tracks)
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
@@ -113,38 +111,62 @@ class OrionPlayerManager(context: Context) {
             }
     }
 
-    private fun updateAudioTrackList(tracks: Tracks) {
-        val list = mutableListOf<AudioTrackOption>()
+    private fun updateTrackLists(tracks: Tracks) {
+        val audios = mutableListOf<MediaTrackOption>()
+        val subs = mutableListOf<MediaTrackOption>()
+
         tracks.groups.forEachIndexed { groupIdx, group ->
-            if (group.type == C.TRACK_TYPE_AUDIO) {
-                for (trackIdx in 0 until group.length) {
-                    val format = group.getTrackFormat(trackIdx)
-                    val lang = format.language?.uppercase() ?: "Bilinmeyen"
-                    val labelPart = format.label ?: ""
-                    val codec = format.sampleMimeType?.substringAfter("/")?.uppercase() ?: ""
-                    val channels = if (format.channelCount > 0) "${format.channelCount}ch" else ""
-                    val title = listOf(lang, labelPart, codec, channels)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-                    list.add(
-                        AudioTrackOption(
-                            id = "$groupIdx-$trackIdx",
-                            label = title.ifBlank { "Ses İzi ${list.size + 1}" },
-                            groupIndex = groupIdx,
-                            trackIndex = trackIdx,
-                            isSelected = group.isTrackSelected(trackIdx)
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (trackIdx in 0 until group.length) {
+                        val format = group.getTrackFormat(trackIdx)
+                        val lang = format.language?.uppercase() ?: "Bilinmeyen"
+                        val labelPart = format.label ?: ""
+                        val codec = format.sampleMimeType?.substringAfter("/")?.uppercase() ?: ""
+                        val channels = if (format.channelCount > 0) "${format.channelCount}ch" else ""
+                        val title = listOf(lang, labelPart, codec, channels)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                        audios.add(
+                            MediaTrackOption(
+                                id = "A-$groupIdx-$trackIdx",
+                                label = title.ifBlank { "Ses İzi ${audios.size + 1}" },
+                                groupIndex = groupIdx,
+                                trackIndex = trackIdx,
+                                isSelected = group.isTrackSelected(trackIdx)
+                            )
                         )
-                    )
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (trackIdx in 0 until group.length) {
+                        val format = group.getTrackFormat(trackIdx)
+                        val lang = format.language?.uppercase() ?: "Bilinmeyen"
+                        val labelPart = format.label ?: ""
+                        val title = listOf(lang, labelPart)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                        subs.add(
+                            MediaTrackOption(
+                                id = "S-$groupIdx-$trackIdx",
+                                label = title.ifBlank { "Altyazı ${subs.size + 1}" },
+                                groupIndex = groupIdx,
+                                trackIndex = trackIdx,
+                                isSelected = group.isTrackSelected(trackIdx)
+                            )
+                        )
+                    }
                 }
             }
         }
-        _audioTracks.value = list
+        _audioTracks.value = audios
+        _subtitleTracks.value = subs
     }
 
-    fun selectAudioTrack(option: AudioTrackOption) {
-        val audioGroups = lastTracks.groups
-        if (option.groupIndex in audioGroups.indices) {
-            val targetGroup = audioGroups[option.groupIndex].mediaTrackGroup
+    fun selectAudioTrack(option: MediaTrackOption) {
+        val groups = lastTracks.groups
+        if (option.groupIndex in groups.indices) {
+            val targetGroup = groups[option.groupIndex].mediaTrackGroup
             val override = TrackSelectionOverride(targetGroup, option.trackIndex)
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                 .buildUpon()
@@ -153,11 +175,28 @@ class OrionPlayerManager(context: Context) {
         }
     }
 
+    fun selectSubtitleTrack(option: MediaTrackOption?) {
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val groups = lastTracks.groups
+            if (option.groupIndex in groups.indices) {
+                val targetGroup = groups[option.groupIndex].mediaTrackGroup
+                val override = TrackSelectionOverride(targetGroup, option.trackIndex)
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                builder.setOverrideForType(override)
+            }
+        }
+        exoPlayer.trackSelectionParameters = builder.build()
+    }
+
     fun playStream(url: String) {
         if (url.isBlank()) return
         currentUrl = url
         _playerError.value = null
         _audioTracks.value = emptyList()
+        _subtitleTracks.value = emptyList()
         val mediaItem = MediaItem.fromUri(url)
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.prepare()
