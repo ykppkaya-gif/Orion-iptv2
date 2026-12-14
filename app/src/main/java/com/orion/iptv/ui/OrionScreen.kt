@@ -51,6 +51,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val statusMessage by viewModel.statusMessage.collectAsState()
     val isBuffering by viewModel.playerManager.isBuffering.collectAsState()
     val playerError by viewModel.playerManager.playerError.collectAsState()
+    val audioTracks by viewModel.playerManager.audioTracks.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
 
     val selectedSeries by viewModel.selectedSeries.collectAsState()
@@ -58,17 +59,22 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
 
     var showOsd by remember { mutableStateOf(true) }
+    var showAudioDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentChannel, isFullScreen) {
         if (isFullScreen) {
             showOsd = true
-            delay(4500)
-            showOsd = false
+            delay(5000)
+            if (!showAudioDialog) showOsd = false
         }
     }
 
     BackHandler(enabled = isFullScreen) {
-        viewModel.setFullScreen(false)
+        if (showAudioDialog) {
+            showAudioDialog = false
+        } else {
+            viewModel.setFullScreen(false)
+        }
     }
 
     Box(
@@ -76,7 +82,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             .fillMaxSize()
             .background(Color(0xFF090D16))
             .onPreviewKeyEvent { keyEvent ->
-                if (isFullScreen && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                if (isFullScreen && !showAudioDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
@@ -106,12 +112,16 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             } else false
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            if (isVod && showOsd) {
+                            if (!showOsd) {
+                                showOsd = true
+                                true
+                            } else if (isVod) {
                                 viewModel.playerManager.togglePlayPause()
+                                true
                             } else {
-                                showOsd = !showOsd
+                                showOsd = false
+                                true
                             }
-                            true
                         }
                         else -> false
                     }
@@ -144,28 +154,72 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             Text(
                                 text = currentChannel!!.name,
                                 color = Color.White,
-                                fontSize = 24.sp,
+                                fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = if (isVod) "VOD / Film-Dizi" else currentChannel!!.groupTitle,
-                                color = Color(0xFF38BDF8),
-                                fontSize = 14.sp
-                            )
+                            if (audioTracks.isNotEmpty()) {
+                                Button(
+                                    onClick = { showAudioDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                ) {
+                                    Icon(Icons.Default.Audiotrack, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Ses Dili (${audioTracks.size})")
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (isVod) "Sol/Sağ Tuş: 15 sn Sar • OK Tuşu: Duraklat/Oynat • Geri: Çıkış"
+                            text = if (isVod) "Sol/Sağ: 15 sn Sar • OK: Duraklat/Oynat • Ses Dili butonuyla dil değiştir"
                             else (currentEpg?.title ?: "Şu anki program bilgisi mevcut değil"),
                             color = Color(0xFFCBD5E1),
-                            fontSize = 15.sp
+                            fontSize = 14.sp
                         )
                         if (playerError != null) {
                             Text(text = playerError!!, color = Color(0xFFF87171), fontSize = 13.sp)
                         }
                     }
                 }
+            }
+
+            if (showAudioDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAudioDialog = false },
+                    containerColor = Color(0xFF0F172A),
+                    title = { Text("Ses İzi Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(audioTracks) { track ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (track.isSelected) Color(0xFF1D4ED8) else Color(0xFF1E293B))
+                                        .clickable {
+                                            viewModel.playerManager.selectAudioTrack(track)
+                                            showAudioDialog = false
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Audiotrack,
+                                        contentDescription = null,
+                                        tint = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showAudioDialog = false }) {
+                            Text("Kapat", color = Color(0xFF38BDF8))
+                        }
+                    }
+                )
             }
         } else {
             Row(modifier = Modifier.fillMaxSize()) {
