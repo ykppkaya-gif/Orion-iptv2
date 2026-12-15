@@ -18,12 +18,16 @@ object StreamParsers {
     private val tvgLogoRegex = Regex("""tvg-logo="([^"]*)"""")
     private val groupTitleRegex = Regex("""group-title="([^"]*)"""")
     private val catchupDaysRegex = Regex("""catchup-days="(\d+)"""")
+    private val seriesNameHintRegex = Regex("""(?i)\b(s\d{1,2}\s*e\d{1,3}|\d{1,2}x\d{1,3}|\d{1,2}\.\s*sezon)\b""")
 
-    private fun detectContentType(url: String, group: String): String {
+    private fun detectContentType(name: String, url: String, group: String): String {
         val lowerUrl = url.lowercase(Locale.ROOT)
         val lowerGroup = group.lowercase(Locale.ROOT)
         return when {
-            lowerUrl.contains("/series/") || lowerGroup.contains("dizi") || lowerGroup.contains("series") -> "SERIES"
+            lowerUrl.contains("/series/") ||
+                lowerGroup.contains("dizi") ||
+                lowerGroup.contains("series") ||
+                seriesNameHintRegex.containsMatchIn(name) -> "SERIES"
             lowerUrl.contains("/movie/") ||
                 lowerUrl.endsWith(".mp4") ||
                 lowerUrl.endsWith(".mkv") ||
@@ -67,11 +71,12 @@ object StreamParsers {
                         "Kanal $counter"
                     }
                 } else if (!line.startsWith("#")) {
-                    val detectedType = detectContentType(line, currentGroup)
+                    val cleanName = currentName.ifEmpty { "Kanal $counter" }
+                    val detectedType = detectContentType(cleanName, line, currentGroup)
                     batch.add(
                         ChannelEntity(
                             streamId = counter.toString(),
-                            name = currentName.ifEmpty { "Kanal $counter" },
+                            name = cleanName,
                             groupTitle = currentGroup,
                             logoUrl = currentLogo,
                             streamUrl = line,
