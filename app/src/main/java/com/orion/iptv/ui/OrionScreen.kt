@@ -36,13 +36,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.orion.iptv.data.local.ChannelEntity
+import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -69,6 +73,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val selectedSeries by viewModel.selectedSeries.collectAsState()
     val seriesSeasons by viewModel.seriesSeasons.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
+    val nextEpisode by viewModel.nextEpisode.collectAsState()
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -78,7 +83,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
 
-    // 0: Sığdır (FIT), 1: Doldur (ZOOM - kenar boşluklarını kapatır), 2: Esnet (FILL)
     var resizeModeIndex by remember { mutableIntStateOf(1) }
 
     val currentResizeMode = when (resizeModeIndex) {
@@ -99,7 +103,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // VOD içerik oynarken her 5 saniyede bir kaldığı yeri veritabanına kaydet
     LaunchedEffect(currentChannel, isFullScreen) {
         while (currentChannel != null && currentChannel?.contentType != "LIVE") {
             delay(5000)
@@ -185,6 +188,35 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             }
     ) {
         if (isFullScreen) {
+            val player = viewModel.playerManager.exoPlayer
+            var showNextEpisodeCard by remember(currentChannel) { mutableStateOf(false) }
+            var autoNextCountdown by remember(currentChannel) { mutableIntStateOf(10) }
+
+            // Dizi bölümü bittiğinde veya bitmeye 15 saniye kala Sonraki Bölüm kartını göster
+            LaunchedEffect(currentChannel, nextEpisode) {
+                showNextEpisodeCard = false
+                autoNextCountdown = 10
+                while (currentChannel?.contentType == "SERIES" && nextEpisode != null) {
+                    val dur = player.duration
+                    val pos = player.currentPosition
+                    val isEnded = player.playbackState == Player.STATE_ENDED
+                    val isNearEnd = dur > 30000L && pos >= dur - 15000L
+
+                    if (isEnded || isNearEnd) {
+                        showNextEpisodeCard = true
+                        while (autoNextCountdown > 0 && showNextEpisodeCard) {
+                            delay(1000)
+                            autoNextCountdown--
+                        }
+                        if (showNextEpisodeCard && autoNextCountdown <= 0) {
+                            viewModel.playNextEpisodeNow()
+                        }
+                        break
+                    }
+                    delay(1000)
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -212,9 +244,51 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     )
                 }
 
+                // Otomatik Sonraki Bölüm Kartı
+                if (showNextEpisodeCard && nextEpisode != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xEE0F172A)),
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(20.dp)
+                            .widthIn(max = 320.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Sonraki Bölüm ($autoNextCountdown sn)",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "B${nextEpisode!!.episode.episodeNum}: ${nextEpisode!!.episode.title}",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { viewModel.playNextEpisodeNow() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                ) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Şimdi Geç")
+                                }
+                                TextButton(onClick = { showNextEpisodeCard = false }) {
+                                    Text("İptal", color = Color.Gray)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (showOsd && currentChannel != null) {
                     val isVod = currentChannel!!.contentType != "LIVE"
-                    val player = viewModel.playerManager.exoPlayer
                     var currentPos by remember { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
                     var totalDur by remember { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
 
@@ -250,6 +324,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+
+                            if (currentChannel!!.contentType == "SERIES" && nextEpisode != null) {
+                                Button(
+                                    onClick = { viewModel.playNextEpisodeNow() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
+                                ) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Sonraki Bölüm")
+                                }
+                            }
 
                             Button(
                                 onClick = {
@@ -940,10 +1025,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
         if (showSetupDialog || (activePlaylist == null && !isLoading)) {
             PlaylistSetupDialog(
+                activePlaylist = activePlaylist,
                 isLoading = isLoading,
                 statusMessage = statusMessage,
                 canDismiss = activePlaylist != null,
                 onDismiss = { viewModel.openSetupDialog(false) },
+                onRefreshPlaylist = { viewModel.refreshActivePlaylist() },
                 onXtreamSubmit = { name, url, user, pass ->
                     viewModel.loginXtream(name, url, user, pass)
                 },
@@ -1174,20 +1261,22 @@ fun ChannelItemRow(
 
 @Composable
 fun PlaylistSetupDialog(
+    activePlaylist: PlaylistEntity?,
     isLoading: Boolean,
     statusMessage: String?,
     canDismiss: Boolean,
     onDismiss: () -> Unit,
+    onRefreshPlaylist: () -> Unit,
     onXtreamSubmit: (String, String, String, String) -> Unit,
     onM3uSubmit: (String, String, String) -> Unit
 ) {
-    var tabIndex by remember { mutableIntStateOf(0) }
-    var name by remember { mutableStateOf("Orion TV") }
-    var serverUrl by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var m3uUrl by remember { mutableStateOf("") }
-    var epgUrl by remember { mutableStateOf("") }
+    var tabIndex by remember { mutableIntStateOf(if (activePlaylist?.type == "M3U") 1 else 0) }
+    var name by remember(activePlaylist) { mutableStateOf(activePlaylist?.name ?: "Orion TV") }
+    var serverUrl by remember(activePlaylist) { mutableStateOf(if (activePlaylist?.type == "XTREAM") activePlaylist.serverUrl else "") }
+    var username by remember(activePlaylist) { mutableStateOf(activePlaylist?.username ?: "") }
+    var password by remember(activePlaylist) { mutableStateOf(activePlaylist?.password ?: "") }
+    var m3uUrl by remember(activePlaylist) { mutableStateOf(if (activePlaylist?.type == "M3U") activePlaylist.serverUrl else "") }
+    var epgUrl by remember(activePlaylist) { mutableStateOf(activePlaylist?.epgUrl ?: "") }
 
     AlertDialog(
         onDismissRequest = { if (canDismiss && !isLoading) onDismiss() },
@@ -1197,7 +1286,7 @@ fun PlaylistSetupDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("IPTV Ekle:", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Ayarlar:", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 FilterChip(
                     selected = tabIndex == 0,
                     onClick = { tabIndex = 0 },
@@ -1215,9 +1304,52 @@ fun PlaylistSetupDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 200.dp)
+                    .heightIn(max = 260.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (activePlaylist != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Aktif Hesap: ${activePlaylist.name}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    if (activePlaylist.expDate.isNotBlank()) {
+                                        Text(
+                                            text = "Bitiş Tarihi: ${formatUnixDate(activePlaylist.expDate)}",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    if (activePlaylist.maxConnections.isNotBlank()) {
+                                        Text(
+                                            text = "Bağlantı Limiti: ${activePlaylist.maxConnections} Cihaz",
+                                            color = Color(0xFFCBD5E1),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                                Button(
+                                    enabled = !isLoading,
+                                    onClick = onRefreshPlaylist,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Listeyi Yenile", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (tabIndex == 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -1308,11 +1440,18 @@ fun PlaylistSetupDialog(
         dismissButton = {
             if (canDismiss && !isLoading) {
                 TextButton(onClick = onDismiss) {
-                    Text("İptal", color = Color.Gray)
+                    Text("Kapat", color = Color.Gray)
                 }
             }
         }
     )
+}
+
+private fun formatUnixDate(unixSecondsStr: String): String {
+    val seconds = unixSecondsStr.toLongOrNull() ?: return "Sınırsız"
+    if (seconds <= 0L) return "Sınırsız"
+    val sdf = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR"))
+    return sdf.format(Date(seconds * 1000L))
 }
 
 private fun formatDuration(ms: Long): String {
