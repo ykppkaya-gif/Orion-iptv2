@@ -11,6 +11,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -52,23 +53,23 @@ class OrionPlayerManager(context: Context) {
     init {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPro")
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
 
-        // Stick cihazlarda RAM taşmasını ve reseti önleyen dengeli tampon ayarı
+        // Zaman öncelikli dengeli tampon: Hızlı başlar, dalgalanmalarda donmayı önler
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                4000,  // minBufferMs: 4 sn (hızlı kanal geçişi)
-                20000, // maxBufferMs: 20 sn (düşük RAM tüketimi)
-                1500,  // bufferForPlaybackMs: 1.5 sn dolunca başlat
-                3000   // bufferForPlaybackAfterRebufferMs: 3 sn
+                10_000, // minBufferMs: En az 10 sn tampon tut
+                30_000, // maxBufferMs: En fazla 30 sn (Stick RAM dostu)
+                1_200,  // bufferForPlaybackMs: 1.2 sn dolunca yayını hemen başlat
+                2_500   // bufferForPlaybackAfterRebufferMs: Takılma olursa 2.5 sn toparla
             )
-            .setTargetBufferBytes(16 * 1024 * 1024) // Maksimum 16 MB video tamponu (Stick resetini önler)
-            .setPrioritizeTimeOverSizeThresholds(false)
+            .setTargetBufferBytes(32 * 1024 * 1024) // 32 MB güvenli üst sınır
+            .setPrioritizeTimeOverSizeThresholds(true) // 1080p yayınlarda süre hedefini koru
             .build()
 
-        // Donanım dekoderini önceliklendir, sadece ses kodekleri (AC3/EAC3) için FFmpeg kullan
+        // Donanım (MediaCodec) çözücüyü koru; sadece cihazın çözemediği kodeklerde FFmpeg devreye girsin
         val renderersFactory = NextRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -77,7 +78,8 @@ class OrionPlayerManager(context: Context) {
             parameters = buildUponParameters()
                 .setPreferredAudioLanguages("tur", "tr", "eng", "en")
                 .setPreferredTextLanguages("tur", "tr")
-                .setMaxVideoSize(1920, 1080) // 4K/oversize yayınlarda Stick GPU kilitlemesini önler
+                .setMaxVideoSize(1920, 1080)
+                .setExceedRendererCapabilitiesIfNecessary(true)
                 .setForceHighestSupportedBitrate(false)
                 .build()
         }
@@ -87,11 +89,18 @@ class OrionPlayerManager(context: Context) {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
+        val livePlaybackSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
+            .setFallbackMinPlaybackSpeed(0.97f)
+            .setFallbackMaxPlaybackSpeed(1.03f)
+            .build()
+
         exoPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
             .setLoadControl(loadControl)
+            .setLivePlaybackSpeedControl(livePlaybackSpeedControl)
             .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
@@ -112,13 +121,20 @@ class OrionPlayerManager(context: Context) {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        if (retryCount < 3) {
+                        if (retryCount < 3 && !currentUrl.isNullOrBlank()) {
                             retryCount++
                             _playerError.value = "Yayın yenileniyor ($retryCount/3)..."
-                            currentUrl?.let {
-                                prepare()
-                                play()
-                            }
+                            val retryItem = MediaItem.Builder()
+                                .setUri(currentUrl!!)
+                                .setLiveConfiguration(
+                                    MediaItem.LiveConfiguration.Builder()
+                                        .setTargetOffsetMs(4_000)
+                                        .build()
+                                )
+                                .build()
+                            setMediaItem(retryItem)
+                            prepare()
+                            play()
                         } else {
                             _playerError.value = "Yayın açılamadı (${error.errorCodeName})"
                         }
@@ -209,7 +225,6 @@ class OrionPlayerManager(context: Context) {
 
     fun playStream(url: String) {
         if (url.isBlank()) return
-        // Önceki yayının tamponunu ve donanım dekoderini temizle (Stick resetini önler)
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
 
@@ -219,7 +234,17 @@ class OrionPlayerManager(context: Context) {
         _audioTracks.value = emptyList()
         _subtitleTracks.value = emptyList()
 
-        val mediaItem = MediaItem.fromUri(url)
+        val mediaItem = MediaItem.Builder()
+            .setUri(url)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(4_000)
+                    .setMinPlaybackSpeed(0.97f)
+                    .setMaxPlaybackSpeed(1.03f)
+                    .build()
+            )
+            .build()
+
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.prepare()
         exoPlayer.play()
