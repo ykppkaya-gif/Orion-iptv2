@@ -1,10 +1,13 @@
 package com.orion.iptv.ui
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,11 +33,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.orion.iptv.data.local.ChannelEntity
@@ -43,6 +49,7 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+@OptIn(UnstableApi::class)
 @Composable
 fun OrionMainScreen(viewModel: OrionViewModel) {
     val activePlaylist by viewModel.activePlaylist.collectAsState()
@@ -66,6 +73,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val seriesSeasons by viewModel.seriesSeasons.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
 
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
@@ -73,6 +81,34 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
+
+    // 0: Sığdır (FIT), 1: Doldur/Kırp (ZOOM - yan boşlukları yok eder), 2: Esnet (FILL)
+    var resizeModeIndex by remember { mutableIntStateOf(1) }
+
+    val currentResizeMode = when (resizeModeIndex) {
+        0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        else -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    }
+    val resizeModeLabel = when (resizeModeIndex) {
+        0 -> "Sığdır"
+        1 -> "Doldur"
+        else -> "Esnet"
+    }
+
+    // Tam ekrana girince otomatik yatay moda al, çıkınca sensöre bırak
+    LaunchedEffect(isFullScreen) {
+        val activity = context as? Activity
+        activity?.requestedOrientation = if (isFullScreen) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+        if (isFullScreen) {
+            showOsd = true
+            osdTrigger++
+        }
+    }
 
     LaunchedEffect(currentChannel, isFullScreen) {
         if (isFullScreen) {
@@ -159,6 +195,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(Color.Black)
                     .focusable()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -168,7 +205,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         if (showOsd) osdTrigger++
                     }
             ) {
-                VideoSurface(viewModel)
+                VideoSurface(viewModel = viewModel, resizeMode = currentResizeMode)
 
                 if (isBuffering) {
                     CircularProgressIndicator(
@@ -200,7 +237,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { osdTrigger++ }
-                            .padding(20.dp)
+                            .padding(horizontal = 24.dp, vertical = 14.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -215,6 +252,20 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+
+                            // Ekran Oranı / Kenar Boşluğu Kaldırma Butonu
+                            Button(
+                                onClick = {
+                                    resizeModeIndex = (resizeModeIndex + 1) % 3
+                                    osdTrigger++
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+                            ) {
+                                Icon(Icons.Default.AspectRatio, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(resizeModeLabel)
+                            }
+
                             if (audioTracks.isNotEmpty()) {
                                 Button(
                                     onClick = { showAudioDialog = true },
@@ -238,7 +289,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
 
                         if (isVod && totalDur > 0L) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
@@ -310,7 +361,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 }
                             }
                         } else {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = currentEpg?.title ?: "Şu anki program bilgisi mevcut değil",
                                 color = Color(0xFFCBD5E1),
@@ -426,7 +477,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 )
             }
         } else if (isPortrait) {
-            // DİKEY EKRAN DÜZENİ (TELEFON DİK TUTULDUĞUNDA)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -451,7 +501,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // Üstte Video Önizleme Kutusu
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -462,7 +511,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
                 ) {
                     if (currentChannel != null) {
-                        VideoSurface(viewModel)
+                        VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
                         if (isBuffering) {
                             CircularProgressIndicator(
                                 modifier = Modifier.align(Alignment.Center),
@@ -507,7 +556,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // Canlı / Film / Dizi Sekmeleri + Arama
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -557,7 +605,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Yatay Kaydırılabilir Kategori Çipleri
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
@@ -576,7 +623,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                // Kanal / Film / Dizi Listesi
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -614,7 +660,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // YATAY EKRAN DÜZENİ (TELEFON YAN ÇEVRİLDİĞİNDE VEYA TV BOX'TA)
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
@@ -754,7 +799,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                     ) {
                         if (currentChannel != null) {
-                            VideoSurface(viewModel)
+                            VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
                             if (isBuffering) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.align(Alignment.Center),
@@ -967,18 +1012,23 @@ fun SeriesEpisodeDialog(
     )
 }
 
+@OptIn(UnstableApi::class)
 @Composable
-fun VideoSurface(viewModel: OrionViewModel) {
+fun VideoSurface(viewModel: OrionViewModel, resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
                 player = viewModel.playerManager.exoPlayer
                 useController = false
+                this.resizeMode = resizeMode
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
             }
+        },
+        update = { playerView ->
+            playerView.resizeMode = resizeMode
         },
         modifier = Modifier.fillMaxSize()
     )
