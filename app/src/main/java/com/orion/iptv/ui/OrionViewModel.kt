@@ -51,6 +51,8 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             when {
                 query.isNotBlank() -> dao.searchChannelsByType(type, query)
                 group == "FAVORITES" -> dao.getFavoriteChannelsByType(type)
+                group == "RECENT" -> dao.getRecentlyWatchedByType(type)
+                group == "NEW" -> dao.getNewlyAddedByType(type)
                 else -> dao.getChannelsByTypeAndGroup(type, group)
             }
         }
@@ -115,6 +117,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     fun onChannelClicked(channel: ChannelEntity) {
         when (channel.contentType) {
             "SERIES" -> {
+                markAsWatched(channel.id)
                 if (channel.streamUrl.isNotBlank()) {
                     _currentChannel.value = channel
                     playerManager.playStream(channel.streamUrl)
@@ -124,6 +127,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "MOVIE" -> {
+                markAsWatched(channel.id)
                 _currentChannel.value = channel
                 _currentEpg.value = null
                 playerManager.playStream(channel.streamUrl)
@@ -138,6 +142,13 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                     loadEpgForChannel(channel)
                 }
             }
+        }
+    }
+
+    private fun markAsWatched(channelId: Long) {
+        if (channelId <= 0L) return
+        viewModelScope.launch {
+            dao.updateLastWatched(channelId, System.currentTimeMillis())
         }
     }
 
@@ -160,6 +171,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
+        _selectedSeries.value?.id?.let { markAsWatched(it) }
         val epChannel = ChannelEntity(
             streamId = episode.id,
             name = "$seriesName - B${episode.episodeNum}: ${episode.title}",
