@@ -182,7 +182,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             ) {
                 VideoSurface(viewModel = viewModel, resizeMode = currentResizeMode)
 
-                // PlayerView üzerinde dokunuşları yakalayan şeffaf katman
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -602,6 +601,22 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 label = { Text("★ Favoriler") }
                             )
                         }
+                        if (contentType != "LIVE") {
+                            item {
+                                FilterChip(
+                                    selected = selectedGroup == "RECENT" && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup("RECENT") },
+                                    label = { Text("🕒 Son İzlenen") }
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = selectedGroup == "NEW" && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup("NEW") },
+                                    label = { Text("✨ Yeni Eklenen") }
+                                )
+                            }
+                        }
                         items(groups) { group ->
                             FilterChip(
                                 selected = selectedGroup == group && searchQuery.isBlank(),
@@ -720,6 +735,22 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 onClick = { viewModel.selectGroup("FAVORITES") }
                             )
                         }
+                        if (contentType != "LIVE") {
+                            item {
+                                GroupItemRow(
+                                    title = "🕒 Son İzlenen",
+                                    isSelected = selectedGroup == "RECENT" && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup("RECENT") }
+                                )
+                            }
+                            item {
+                                GroupItemRow(
+                                    title = "✨ Yeni Eklenen",
+                                    isSelected = selectedGroup == "NEW" && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup("NEW") }
+                                )
+                            }
+                        }
                         items(groups) { group ->
                             GroupItemRow(
                                 title = group,
@@ -737,10 +768,15 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .background(Color(0xFF131C31))
                         .padding(12.dp)
                 ) {
+                    val headerTitle = when {
+                        searchQuery.isNotBlank() -> "Arama: $searchQuery (${channels.size})"
+                        selectedGroup == "FAVORITES" -> "Favoriler (${channels.size})"
+                        selectedGroup == "RECENT" -> "Son İzlenen (${channels.size})"
+                        selectedGroup == "NEW" -> "Yeni Eklenen (${channels.size})"
+                        else -> "$selectedGroup (${channels.size})"
+                    }
                     Text(
-                        text = if (searchQuery.isNotBlank()) "Arama: $searchQuery (${channels.size})"
-                        else if (selectedGroup == "FAVORITES") "Favoriler (${channels.size})"
-                        else "$selectedGroup (${channels.size})",
+                        text = headerTitle,
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
