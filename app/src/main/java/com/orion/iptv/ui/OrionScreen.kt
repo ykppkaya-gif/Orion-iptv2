@@ -1,9 +1,11 @@
 package com.orion.iptv.ui
 
+import android.app.Activity
 import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun OrionMainScreen(viewModel: OrionViewModel) {
     val activePlaylist by viewModel.activePlaylist.collectAsState()
@@ -75,6 +78,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
     val nextEpisode by viewModel.nextEpisode.collectAsState()
 
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
@@ -82,6 +86,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
     var resizeModeIndex by remember { mutableIntStateOf(1) }
 
@@ -117,11 +122,34 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    BackHandler(enabled = isFullScreen) {
+    // Tek noktadan güvenli Geri Tuşu yönetimi
+    BackHandler(enabled = true) {
         when {
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
-            else -> viewModel.setFullScreen(false)
+            selectedSeries != null -> viewModel.closeSeriesDialog()
+            showSetupDialog && activePlaylist != null -> viewModel.openSetupDialog(false)
+            isFullScreen -> {
+                viewModel.setFullScreen(false)
+            }
+            searchQuery.isNotBlank() -> {
+                viewModel.updateSearchQuery("")
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressTime < 2000L) {
+                    viewModel.saveCurrentPlaybackProgress()
+                    viewModel.playerManager.exoPlayer.stop()
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressTime = now
+                    Toast.makeText(
+                        context,
+                        "Çıkmak için tekrar geri tuşuna basın",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
@@ -190,19 +218,33 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         if (isFullScreen) {
             val player = viewModel.playerManager.exoPlayer
             var showNextEpisodeCard by remember(currentChannel) { mutableStateOf(false) }
-            var autoNextCountdown by remember(currentChannel) { mutableIntStateOf(10) }
+            var autoNextCountdown by remember(currentChannel) { mutableIntStateOf(8) }
+
+            DisposableEffect(player, currentChannel, nextEpisode) {
+                val listener = object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED &&
+                            currentChannel?.contentType == "SERIES" &&
+                            nextEpisode != null
+                        ) {
+                            showNextEpisodeCard = true
+                        }
+                    }
+                }
+                player.addListener(listener)
+                onDispose { player.removeListener(listener) }
+            }
 
             LaunchedEffect(currentChannel, nextEpisode) {
                 showNextEpisodeCard = false
-                autoNextCountdown = 10
+                autoNextCountdown = 8
                 while (currentChannel?.contentType == "SERIES" && nextEpisode != null) {
                     val dur = player.duration
                     val pos = player.currentPosition
-                    val isEnded = player.playbackState == Player.STATE_ENDED && pos > 5000L
-                    val isNearEnd = dur > 30000L && pos > 10000L && pos >= dur - 20000L
-
-                    if (isEnded || isNearEnd) {
+                    if (dur > 30000L && pos > 10000L && pos >= dur - 15000L) {
                         showNextEpisodeCard = true
+                    }
+                    if (showNextEpisodeCard) {
                         while (autoNextCountdown > 0 && showNextEpisodeCard) {
                             delay(1000)
                             autoNextCountdown--
@@ -307,22 +349,25 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { osdTrigger++ }
-                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = currentChannel!!.name,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                        Text(
+                            text = currentChannel!!.name,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             if (currentChannel!!.contentType == "SERIES" && nextEpisode != null) {
                                 Button(
                                     onClick = { viewModel.playNextEpisodeNow() },
@@ -330,7 +375,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 ) {
                                     Icon(Icons.Default.SkipNext, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Sonraki Bölüm")
+                                    Text("Sonraki Bölüm", maxLines = 1)
                                 }
                             }
 
@@ -343,7 +388,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             ) {
                                 Icon(Icons.Default.AspectRatio, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(resizeModeLabel)
+                                Text(resizeModeLabel, maxLines = 1)
                             }
 
                             if (audioTracks.isNotEmpty()) {
@@ -353,7 +398,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 ) {
                                     Icon(Icons.Default.Audiotrack, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ses (${audioTracks.size})")
+                                    Text("Ses (${audioTracks.size})", maxLines = 1)
                                 }
                             }
                             if (subtitleTracks.isNotEmpty()) {
@@ -363,7 +408,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 ) {
                                     Icon(Icons.Default.Subtitles, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Altyazı (${subtitleTracks.size})")
+                                    Text("Altyazı (${subtitleTracks.size})", maxLines = 1)
                                 }
                             }
                         }
