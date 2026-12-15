@@ -45,28 +45,30 @@ class OrionPlayerManager(context: Context) {
 
     private var currentUrl: String? = null
     private var lastTracks: Tracks = Tracks.EMPTY
+    private var retryCount = 0
 
     val exoPlayer: ExoPlayer
 
     init {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("OrionIPTV/1.0 (Android TV)")
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(20000)
+            .setUserAgent("IPTVSmartersPro")
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(15000)
             .setAllowCrossProtocolRedirects(true)
 
+        // Stick cihazlarda RAM taşmasını ve reseti önleyen dengeli tampon ayarı
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                10000, // minBufferMs: 10 sn tampon
-                50000, // maxBufferMs: 50 sn tampon
-                2000,  // bufferForPlaybackMs: 2 sn dolunca başlat
-                4000   // bufferForPlaybackAfterRebufferMs: donma sonrası 4 sn
+                4000,  // minBufferMs: 4 sn (hızlı kanal geçişi)
+                20000, // maxBufferMs: 20 sn (düşük RAM tüketimi)
+                1500,  // bufferForPlaybackMs: 1.5 sn dolunca başlat
+                3000   // bufferForPlaybackAfterRebufferMs: 3 sn
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(16 * 1024 * 1024) // Maksimum 16 MB video tamponu (Stick resetini önler)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
-        // EXTENSION_RENDERER_MODE_ON: Önce TV Box donanım dekoderini kullanır,
-        // desteklenmeyen ses/video kodeklerinde FFmpeg'i devreye sokar.
+        // Donanım dekoderini önceliklendir, sadece ses kodekleri (AC3/EAC3) için FFmpeg kullan
         val renderersFactory = NextRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -75,8 +77,8 @@ class OrionPlayerManager(context: Context) {
             parameters = buildUponParameters()
                 .setPreferredAudioLanguages("tur", "tr", "eng", "en")
                 .setPreferredTextLanguages("tur", "tr")
-                .setExceedAudioConstraintsIfNecessary(true)
-                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setMaxVideoSize(1920, 1080) // 4K/oversize yayınlarda Stick GPU kilitlemesini önler
+                .setForceHighestSupportedBitrate(false)
                 .build()
         }
 
@@ -100,6 +102,7 @@ class OrionPlayerManager(context: Context) {
                         _isBuffering.value = playbackState == Player.STATE_BUFFERING
                         if (playbackState == Player.STATE_READY) {
                             _playerError.value = null
+                            retryCount = 0
                         }
                     }
 
@@ -109,10 +112,15 @@ class OrionPlayerManager(context: Context) {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        _playerError.value = "Yayın hatası (${error.errorCodeName}) - Yeniden bağlanılıyor..."
-                        currentUrl?.let {
-                            prepare()
-                            play()
+                        if (retryCount < 3) {
+                            retryCount++
+                            _playerError.value = "Yayın yenileniyor ($retryCount/3)..."
+                            currentUrl?.let {
+                                prepare()
+                                play()
+                            }
+                        } else {
+                            _playerError.value = "Yayın açılamadı (${error.errorCodeName})"
                         }
                     }
                 })
@@ -201,10 +209,16 @@ class OrionPlayerManager(context: Context) {
 
     fun playStream(url: String) {
         if (url.isBlank()) return
+        // Önceki yayının tamponunu ve donanım dekoderini temizle (Stick resetini önler)
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+
         currentUrl = url
+        retryCount = 0
         _playerError.value = null
         _audioTracks.value = emptyList()
         _subtitleTracks.value = emptyList()
+
         val mediaItem = MediaItem.fromUri(url)
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.prepare()
