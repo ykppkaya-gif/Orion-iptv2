@@ -22,10 +22,22 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Detect Gradle Version
+        id: gradle_ver
+        run: |
+          WRAPPER_PROPS=$(find . -name "gradle-wrapper.properties" | head -n 1)
+          if [ -n "$WRAPPER_PROPS" ]; then
+            VER=$(grep -oP 'gradle-\K[0-9.]+(?=-)' "$WRAPPER_PROPS" | head -n 1)
+          fi
+          echo "version=${VER:-8.4}" >> $GITHUB_OUTPUT
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: ${{ steps.gradle_ver.outputs.version }}
 
       - name: Build Debug APK
         run: |
