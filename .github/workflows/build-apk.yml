@@ -27,6 +27,21 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Create Fixed Signing Keystore
+        run: |
+          mkdir -p ~/.android
+          rm -f ~/.android/debug.keystore
+          keytool -genkeypair -v \
+            -keystore ~/.android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -startdate "2025/01/01 00:00:00" \
+            -dname "CN=OrionIPTV,O=Orion,C=TR"
+
       - name: Build Debug APK
         run: |
           PROJECT_DIR=$(dirname "$(find . -name "settings.gradle*" | head -n 1)")
@@ -35,22 +50,20 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > local.properties
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
+            ./gradlew assembleDebug
           else
-            gradle assembleDebug --stacktrace
+            gradle assembleDebug
           fi
 
-      - name: Read versionCode and locate APK
+      - name: Read versionCode
         id: version
         run: |
-          BUILD_GRADLE=$(find "$PROJECT_DIR" -path "*/app/build.gradle*" | head -n 1)
+          BUILD_GRADLE=$(find . -path "*/app/build.gradle*" | head -n 1)
           VC=$(grep -oP 'versionCode\s*=\s*\K\d+' "$BUILD_GRADLE" | head -n 1)
           if [ -z "$VC" ]; then
             VC=$(grep -oP 'versionCode\s+\K\d+' "$BUILD_GRADLE" | head -n 1)
           fi
-          APK_PATH=$(find "$PROJECT_DIR" -name "app-debug.apk" | head -n 1)
           echo "code=${VC:-1}" >> $GITHUB_OUTPUT
-          echo "apk=$APK_PATH" >> $GITHUB_OUTPUT
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -58,6 +71,6 @@ jobs:
           tag_name: v${{ steps.version.outputs.code }}
           name: Orion IPTV v${{ steps.version.outputs.code }}
           body: "Otomatik derlenen yeni sürüm (v${{ steps.version.outputs.code }})."
-          files: ${{ steps.version.outputs.apk }}
+          files: "**/build/outputs/apk/debug/*.apk"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
