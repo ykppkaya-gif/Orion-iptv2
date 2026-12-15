@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dış Parlama Çerçevesi (TV Ekranı) -->
+    <path
+        android:pathData="M31,34 L77,34 A6,6 0 0,1 83,40 L83,66 A6,6 0 0,1 77,72 L31,72 A6,6 0 0,1 25,66 L25,40 A6,6 0 0,1 31,34 Z"
+        android:strokeWidth="3.5"
+        android:fillColor="#1A38BDF8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="25"
+                android:startY="34"
+                android:endX="83"
+                android:endY="72"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FF818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- TV Stand / Alt Çizgi -->
+    <path
+        android:pathData="M42,77 L66,77"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#FF38BDF8" />
+
+    <!-- Merkezdeki Play (Oynat) Üçgeni -->
+    <path android:pathData="M48,44 L65,53 L48,62 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="48"
+                android:startY="44"
+                android:endX="65"
+                android:endY="62"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="1.0" android:color="#FF7DD3FC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Orion Yıldız Parıltısı (Sağ Üst) -->
+    <path
+        android:pathData="M78,24 L79.5,28.5 L84,30 L79.5,31.5 L78,36 L76.5,31.5 L72,30 L76.5,28.5 Z"
+        android:fillColor="#FFFACC15" />
+</vector>
