@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -66,10 +67,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showOsd by remember { mutableStateOf(true) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var osdTrigger by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(currentChannel, isFullScreen) {
         if (isFullScreen) {
             showOsd = true
+            osdTrigger++
+        }
+    }
+
+    LaunchedEffect(isFullScreen, showOsd, osdTrigger) {
+        if (isFullScreen && showOsd) {
             delay(5000)
             if (!showAudioDialog && !showSubtitleDialog) showOsd = false
         }
@@ -94,11 +102,13 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
                             if (!isVod) viewModel.switchChannelRelative(-1)
                             showOsd = true
+                            osdTrigger++
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                             if (!isVod) viewModel.switchChannelRelative(1)
                             showOsd = true
+                            osdTrigger++
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -106,6 +116,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 val pos = (viewModel.playerManager.exoPlayer.currentPosition - 15000L).coerceAtLeast(0L)
                                 viewModel.playerManager.exoPlayer.seekTo(pos)
                                 showOsd = true
+                                osdTrigger++
                                 true
                             } else false
                         }
@@ -114,15 +125,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 val pos = viewModel.playerManager.exoPlayer.currentPosition + 15000L
                                 viewModel.playerManager.exoPlayer.seekTo(pos)
                                 showOsd = true
+                                osdTrigger++
                                 true
                             } else false
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                             if (!showOsd) {
                                 showOsd = true
+                                osdTrigger++
                                 true
                             } else if (isVod) {
                                 viewModel.playerManager.togglePlayPause()
+                                osdTrigger++
                                 true
                             } else {
                                 showOsd = false
@@ -137,7 +151,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             }
     ) {
         if (isFullScreen) {
-            Box(modifier = Modifier.fillMaxSize().focusable()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusable()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        showOsd = !showOsd
+                        if (showOsd) osdTrigger++
+                    }
+            ) {
                 VideoSurface(viewModel)
 
                 if (isBuffering) {
@@ -166,6 +191,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .background(Color(0xDD0B1120))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { osdTrigger++ }
                             .padding(20.dp)
                     ) {
                         Row(
@@ -219,6 +248,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     onValueChange = { newValue ->
                                         currentPos = newValue.toLong()
                                         player.seekTo(currentPos)
+                                        osdTrigger++
                                     },
                                     valueRange = 0f..totalDur.toFloat(),
                                     colors = SliderDefaults.colors(
@@ -246,6 +276,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     val target = (player.currentPosition - 15000L).coerceAtLeast(0L)
                                     player.seekTo(target)
                                     currentPos = target
+                                    osdTrigger++
                                 }) {
                                     Icon(Icons.Default.Replay10, contentDescription = null, tint = Color.White)
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -253,7 +284,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 }
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Button(
-                                    onClick = { viewModel.playerManager.togglePlayPause() },
+                                    onClick = {
+                                        viewModel.playerManager.togglePlayPause()
+                                        osdTrigger++
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
                                 ) {
                                     Text(if (player.isPlaying) "Duraklat" else "Oynat")
@@ -263,6 +297,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     val target = (player.currentPosition + 15000L).coerceAtMost(totalDur)
                                     player.seekTo(target)
                                     currentPos = target
+                                    osdTrigger++
                                 }) {
                                     Text("+15 sn", color = Color.White)
                                     Spacer(modifier = Modifier.width(4.dp))
