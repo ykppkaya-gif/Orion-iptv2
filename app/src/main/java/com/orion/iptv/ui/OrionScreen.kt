@@ -99,6 +99,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
+    // VOD içerik oynarken her 5 saniyede bir kaldığı yeri veritabanına kaydet
+    LaunchedEffect(currentChannel, isFullScreen) {
+        while (currentChannel != null && currentChannel?.contentType != "LIVE") {
+            delay(5000)
+            viewModel.saveCurrentPlaybackProgress()
+        }
+    }
+
     LaunchedEffect(isFullScreen, showOsd, osdTrigger) {
         if (isFullScreen && showOsd) {
             delay(5000)
@@ -138,6 +146,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             if (isVod) {
                                 val pos = (viewModel.playerManager.exoPlayer.currentPosition - 15000L).coerceAtLeast(0L)
                                 viewModel.playerManager.exoPlayer.seekTo(pos)
+                                viewModel.saveCurrentPlaybackProgress()
                                 showOsd = true
                                 osdTrigger++
                                 true
@@ -147,6 +156,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             if (isVod) {
                                 val pos = viewModel.playerManager.exoPlayer.currentPosition + 15000L
                                 viewModel.playerManager.exoPlayer.seekTo(pos)
+                                viewModel.saveCurrentPlaybackProgress()
                                 showOsd = true
                                 osdTrigger++
                                 true
@@ -159,6 +169,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else if (isVod) {
                                 viewModel.playerManager.togglePlayPause()
+                                viewModel.saveCurrentPlaybackProgress()
                                 osdTrigger++
                                 true
                             } else {
@@ -290,6 +301,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     onValueChange = { newValue ->
                                         currentPos = newValue.toLong()
                                         player.seekTo(currentPos)
+                                        viewModel.saveCurrentPlaybackProgress()
                                         osdTrigger++
                                     },
                                     valueRange = 0f..totalDur.toFloat(),
@@ -318,6 +330,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     val target = (player.currentPosition - 15000L).coerceAtLeast(0L)
                                     player.seekTo(target)
                                     currentPos = target
+                                    viewModel.saveCurrentPlaybackProgress()
                                     osdTrigger++
                                 }) {
                                     Icon(Icons.Default.Replay10, contentDescription = null, tint = Color.White)
@@ -328,6 +341,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 Button(
                                     onClick = {
                                         viewModel.playerManager.togglePlayPause()
+                                        viewModel.saveCurrentPlaybackProgress()
                                         osdTrigger++
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
@@ -339,6 +353,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     val target = (player.currentPosition + 15000L).coerceAtMost(totalDur)
                                     player.seekTo(target)
                                     currentPos = target
+                                    viewModel.saveCurrentPlaybackProgress()
                                     osdTrigger++
                                 }) {
                                     Text("+15 sn", color = Color.White)
@@ -1130,15 +1145,23 @@ fun ChannelItemRow(
                 .background(Color(0xFF1E293B))
         )
         Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = channel.name,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = channel.name,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (channel.contentType != "LIVE" && channel.savedPosition > 5000L) {
+                Text(
+                    text = "Kaldığı yer: ${formatDuration(channel.savedPosition)}",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp
+                )
+            }
+        }
         IconButton(onClick = onFavoriteToggle, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
