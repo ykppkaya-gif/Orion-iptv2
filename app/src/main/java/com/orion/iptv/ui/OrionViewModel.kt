@@ -52,7 +52,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         val serverUrl = prefs.getString("serverUrl", "") ?: ""
         if (serverUrl.isBlank()) return null
         return PlaylistEntity(
-            id = 1L,
+            id = 1,
             name = prefs.getString("name", "Orion TV") ?: "Orion TV",
             type = type,
             serverUrl = serverUrl,
@@ -60,8 +60,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             password = prefs.getString("password", "") ?: "",
             epgUrl = prefs.getString("epgUrl", "") ?: "",
             expDate = prefs.getString("expDate", "") ?: "",
-            maxConnections = prefs.getString("maxConnections", "") ?: "",
-            isActive = true
+            maxConnections = prefs.getString("maxConnections", "") ?: ""
         )
     }
 
@@ -287,7 +286,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Eğer hesap bilgisi kayıtlı ama veritabanı kanalları boşsa otomatik yeniden yükle
         viewModelScope.launch {
             val saved = loadSavedPlaylistFromPrefs()
             if (saved != null) {
