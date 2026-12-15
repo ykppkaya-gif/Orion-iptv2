@@ -80,9 +80,9 @@ interface OrionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEpgPrograms(programs: List<EpgProgramEntity>)
 
-    @Query("DELETE FROM epg_programs WHERE endTimeMillis < :thresholdMillis")
+    @Query("DELETE FROM epg_programs WHERE endTime < :thresholdMillis")
     suspend fun deleteExpiredEpg(thresholdMillis: Long)
 
-    @Query("SELECT * FROM epg_programs WHERE channelEpgId = :epgId AND startTimeMillis <= :now AND endTimeMillis >= :now LIMIT 1")
+    @Query("SELECT * FROM epg_programs WHERE channelEpgId = :epgId AND startTime <= :now AND endTime >= :now LIMIT 1")
     suspend fun getCurrentProgram(epgId: String, now: Long): EpgProgramEntity?
 }
