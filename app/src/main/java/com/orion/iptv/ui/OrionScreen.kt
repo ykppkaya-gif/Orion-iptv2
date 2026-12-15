@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -91,6 +92,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     var showOsd by remember { mutableStateOf(true) }
+    var showChannelDrawer by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
@@ -98,9 +100,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showTvSearchBar by remember { mutableStateOf(false) }
 
     val osdFirstButtonFocus = remember { FocusRequester() }
+    val drawerListFocus = remember { FocusRequester() }
     var isAnyOsdControlFocused by remember { mutableStateOf(false) }
 
-    // Varsayılan 0 (Sığdır / RESIZE_MODE_FIT): Stick donanım dekoderinde kare kilitlenmesini önler
     var resizeModeIndex by remember { mutableIntStateOf(0) }
 
     val currentResizeMode = when (resizeModeIndex) {
@@ -117,14 +119,23 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     LaunchedEffect(currentChannel, isFullScreen) {
         if (isFullScreen) {
             showOsd = true
+            showChannelDrawer = false
             osdTrigger++
             viewModel.playerManager.exoPlayer.playWhenReady = true
             viewModel.playerManager.exoPlayer.play()
+        } else {
+            showChannelDrawer = false
         }
     }
 
-    LaunchedEffect(isFullScreen, showOsd) {
-        if (isFullScreen && showOsd) {
+    LaunchedEffect(isFullScreen, showOsd, showChannelDrawer) {
+        if (isFullScreen && showChannelDrawer) {
+            delay(150)
+            try {
+                drawerListFocus.requestFocus()
+            } catch (_: Exception) {
+            }
+        } else if (isFullScreen && showOsd && !showChannelDrawer) {
             delay(150)
             try {
                 osdFirstButtonFocus.requestFocus()
@@ -142,10 +153,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    LaunchedEffect(isFullScreen, showOsd, osdTrigger) {
-        if (isFullScreen && showOsd) {
-            delay(7000)
-            if (!showAudioDialog && !showSubtitleDialog) showOsd = false
+    LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, isAnyOsdControlFocused) {
+        if (isFullScreen && (showOsd || showChannelDrawer) && !isAnyOsdControlFocused && !showChannelDrawer) {
+            delay(10000)
+            if (!showAudioDialog && !showSubtitleDialog && !isAnyOsdControlFocused && !showChannelDrawer) {
+                showOsd = false
+            }
         }
     }
 
@@ -153,6 +166,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         when {
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
+            showChannelDrawer -> showChannelDrawer = false
             selectedSeries != null -> viewModel.closeSeriesDialog()
             showSetupDialog && activePlaylist != null -> viewModel.openSetupDialog(false)
             isFullScreen -> viewModel.setFullScreen(false)
@@ -187,14 +201,63 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 if (isFullScreen && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!isVod) {
-                                viewModel.switchChannelRelative(-1)
+                                if (!showChannelDrawer) {
+                                    showChannelDrawer = true
+                                    osdTrigger++
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else if (showOsd && isAnyOsdControlFocused) {
+                                osdTrigger++
+                                false
+                            } else {
+                                val pos = (viewModel.playerManager.exoPlayer.currentPosition - 15000L).coerceAtLeast(0L)
+                                viewModel.playerManager.exoPlayer.seekTo(pos)
+                                viewModel.saveCurrentPlaybackProgress()
                                 showOsd = true
                                 osdTrigger++
                                 true
-                            } else if (!showOsd) {
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (!isVod && showChannelDrawer) {
+                                showChannelDrawer = false
+                                osdTrigger++
+                                true
+                            } else if (showOsd && isAnyOsdControlFocused) {
+                                osdTrigger++
+                                false
+                            } else if (isVod) {
+                                val pos = viewModel.playerManager.exoPlayer.currentPosition + 15000L
+                                viewModel.playerManager.exoPlayer.seekTo(pos)
+                                viewModel.saveCurrentPlaybackProgress()
                                 showOsd = true
+                                osdTrigger++
+                                true
+                            } else {
+                                showOsd = true
+                                osdTrigger++
+                                false
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                            if (showChannelDrawer) {
+                                false
+                            } else if (!showOsd) {
+                                if (!isVod) {
+                                    viewModel.switchChannelRelative(-1)
+                                }
+                                showOsd = true
+                                osdTrigger++
+                                true
+                            } else if (isAnyOsdControlFocused) {
+                                osdTrigger++
+                                false
+                            } else if (!isVod) {
+                                viewModel.switchChannelRelative(-1)
                                 osdTrigger++
                                 true
                             } else {
@@ -203,39 +266,20 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            if (!isVod) {
-                                viewModel.switchChannelRelative(1)
-                                showOsd = true
-                                osdTrigger++
-                                true
+                            if (showChannelDrawer) {
+                                false
                             } else if (!showOsd) {
+                                if (!isVod) {
+                                    viewModel.switchChannelRelative(1)
+                                }
                                 showOsd = true
                                 osdTrigger++
                                 true
-                            } else {
+                            } else if (isAnyOsdControlFocused) {
                                 osdTrigger++
                                 false
-                            }
-                        }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (isVod && (!showOsd || !isAnyOsdControlFocused)) {
-                                val pos = (viewModel.playerManager.exoPlayer.currentPosition - 15000L).coerceAtLeast(0L)
-                                viewModel.playerManager.exoPlayer.seekTo(pos)
-                                viewModel.saveCurrentPlaybackProgress()
-                                showOsd = true
-                                osdTrigger++
-                                true
-                            } else {
-                                osdTrigger++
-                                false
-                            }
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (isVod && (!showOsd || !isAnyOsdControlFocused)) {
-                                val pos = viewModel.playerManager.exoPlayer.currentPosition + 15000L
-                                viewModel.playerManager.exoPlayer.seekTo(pos)
-                                viewModel.saveCurrentPlaybackProgress()
-                                showOsd = true
+                            } else if (!isVod) {
+                                viewModel.switchChannelRelative(1)
                                 osdTrigger++
                                 true
                             } else {
@@ -244,7 +288,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            if (!showOsd) {
+                            if (showChannelDrawer) {
+                                false
+                            } else if (!showOsd) {
                                 showOsd = true
                                 osdTrigger++
                                 true
@@ -315,7 +361,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
-                    .focusable()
             ) {
                 VideoSurface(viewModel = viewModel, resizeMode = currentResizeMode)
 
@@ -326,8 +371,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            showOsd = !showOsd
-                            if (showOsd) osdTrigger++
+                            if (showChannelDrawer) {
+                                showChannelDrawer = false
+                            } else {
+                                showOsd = !showOsd
+                                if (showOsd) osdTrigger++
+                            }
                         }
                 )
 
@@ -336,6 +385,108 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         modifier = Modifier.align(Alignment.Center),
                         color = Color(0xFF38BDF8)
                     )
+                }
+
+                if (showChannelDrawer && currentChannel?.contentType == "LIVE") {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(330.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xF20B1120))
+                            .border(BorderStroke(1.dp, Color(0xFF1E293B)))
+                            .padding(12.dp)
+                            .focusGroup()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Text(
+                                text = "$selectedGroup (${channels.size})",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Sağ: Kapat",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(channels, key = { it.id }) { channel ->
+                                val isCurrent = currentChannel?.id == channel.id
+                                var rowFocused by remember { mutableStateOf(false) }
+                                val itemModifier = if (isCurrent) {
+                                    Modifier.focusRequester(drawerListFocus)
+                                } else {
+                                    Modifier
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = itemModifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                rowFocused -> Color(0xFF0284C7)
+                                                isCurrent -> Color(0xFF1E3A8A)
+                                                else -> Color(0xFF131C31)
+                                            }
+                                        )
+                                        .border(
+                                            BorderStroke(
+                                                if (rowFocused) 2.dp else 1.dp,
+                                                if (rowFocused) Color.White else Color(0xFF1E293B)
+                                            ),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .focusable()
+                                        .onFocusChanged { rowFocused = it.isFocused }
+                                        .clickable {
+                                            viewModel.onChannelClicked(channel)
+                                            showChannelDrawer = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(channel.logoUrl)
+                                            .size(96, 96)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = channel.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFF0F172A))
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = channel.name,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isCurrent || rowFocused) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (showNextEpisodeCard && nextEpisode != null) {
@@ -380,7 +531,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 }
 
-                if (showOsd && currentChannel != null) {
+                if (showOsd && !showChannelDrawer && currentChannel != null) {
                     val isVod = currentChannel!!.contentType != "LIVE"
                     var currentPos by remember { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
                     var totalDur by remember { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
@@ -397,8 +548,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(Color(0xDD0B1120))
+                            .background(Color(0xEE0B1120))
                             .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .focusGroup()
                     ) {
                         Text(
                             text = currentChannel!!.name,
@@ -413,9 +565,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusGroup()
                         ) {
                             OsdFocusButton(
                                 text = resizeModeLabel,
@@ -429,23 +583,29 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 }
                             )
 
-                            if (audioTracks.isNotEmpty()) {
-                                OsdFocusButton(
-                                    text = "Ses (${audioTracks.size})",
-                                    icon = Icons.Default.Audiotrack,
-                                    baseColor = Color(0xFF0284C7),
-                                    onFocusStateChanged = { isAnyOsdControlFocused = it },
-                                    onClick = { showAudioDialog = true }
-                                )
-                            }
+                            OsdFocusButton(
+                                text = if (audioTracks.isNotEmpty()) "Ses (${audioTracks.size})" else "Ses",
+                                icon = Icons.Default.Audiotrack,
+                                baseColor = Color(0xFF0284C7),
+                                onFocusStateChanged = { isAnyOsdControlFocused = it },
+                                onClick = { showAudioDialog = true }
+                            )
 
-                            if (subtitleTracks.isNotEmpty()) {
+                            OsdFocusButton(
+                                text = if (subtitleTracks.isNotEmpty()) "Altyazı (${subtitleTracks.size})" else "Altyazı",
+                                icon = Icons.Default.Subtitles,
+                                baseColor = Color(0xFF0284C7),
+                                onFocusStateChanged = { isAnyOsdControlFocused = it },
+                                onClick = { showSubtitleDialog = true }
+                            )
+
+                            if (!isVod) {
                                 OsdFocusButton(
-                                    text = "Altyazı (${subtitleTracks.size})",
-                                    icon = Icons.Default.Subtitles,
-                                    baseColor = Color(0xFF0284C7),
+                                    text = "Kanal Listesi",
+                                    icon = Icons.Default.List,
+                                    baseColor = Color(0xFF1E293B),
                                     onFocusStateChanged = { isAnyOsdControlFocused = it },
-                                    onClick = { showSubtitleDialog = true }
+                                    onClick = { showChannelDrawer = true }
                                 )
                             }
 
@@ -499,7 +659,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             Row(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusGroup()
                             ) {
                                 OsdFocusButton(
                                     text = "-15 sn",
@@ -563,39 +725,48 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     containerColor = Color(0xFF0F172A),
                     title = { Text("Ses Dili Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
                     text = {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(audioTracks) { track ->
-                                var itemFocused by remember { mutableStateOf(false) }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            when {
-                                                itemFocused -> Color(0xFF0284C7)
-                                                track.isSelected -> Color(0xFF1D4ED8)
-                                                else -> Color(0xFF1E293B)
+                        if (audioTracks.isEmpty()) {
+                            Text(
+                                text = "Bu yayında seçilebilir alternatif ses izi bulunamadı.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(audioTracks) { track ->
+                                    var itemFocused by remember { mutableStateOf(false) }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    itemFocused -> Color(0xFF0284C7)
+                                                    track.isSelected -> Color(0xFF1D4ED8)
+                                                    else -> Color(0xFF1E293B)
+                                                }
+                                            )
+                                            .border(
+                                                BorderStroke(if (itemFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .focusable()
+                                            .onFocusChanged { itemFocused = it.isFocused }
+                                            .clickable {
+                                                viewModel.playerManager.selectAudioTrack(track)
+                                                showAudioDialog = false
                                             }
+                                            .padding(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Audiotrack,
+                                            contentDescription = null,
+                                            tint = Color.White
                                         )
-                                        .border(
-                                            BorderStroke(if (itemFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .onFocusChanged { itemFocused = it.isFocused }
-                                        .clickable {
-                                            viewModel.playerManager.selectAudioTrack(track)
-                                            showAudioDialog = false
-                                        }
-                                        .padding(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Audiotrack,
-                                        contentDescription = null,
-                                        tint = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                    }
                                 }
                             }
                         }
@@ -615,73 +786,83 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     containerColor = Color(0xFF0F172A),
                     title = { Text("Altyazı Seçin", color = Color.White, fontWeight = FontWeight.Bold) },
                     text = {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                var noneFocused by remember { mutableStateOf(false) }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            when {
-                                                noneFocused -> Color(0xFF0284C7)
-                                                noneSelected -> Color(0xFF1D4ED8)
-                                                else -> Color(0xFF1E293B)
+                        if (subtitleTracks.isEmpty()) {
+                            Text(
+                                text = "Bu yayında altyazı izi bulunamadı.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    var noneFocused by remember { mutableStateOf(false) }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    noneFocused -> Color(0xFF0284C7)
+                                                    noneSelected -> Color(0xFF1D4ED8)
+                                                    else -> Color(0xFF1E293B)
+                                                }
+                                            )
+                                            .border(
+                                                BorderStroke(if (noneFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .focusable()
+                                            .onFocusChanged { noneFocused = it.isFocused }
+                                            .clickable {
+                                                viewModel.playerManager.selectSubtitleTrack(null)
+                                                showSubtitleDialog = false
                                             }
+                                            .padding(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (noneSelected) Icons.Default.CheckCircle else Icons.Default.SubtitlesOff,
+                                            contentDescription = null,
+                                            tint = Color.White
                                         )
-                                        .border(
-                                            BorderStroke(if (noneFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .onFocusChanged { noneFocused = it.isFocused }
-                                        .clickable {
-                                            viewModel.playerManager.selectSubtitleTrack(null)
-                                            showSubtitleDialog = false
-                                        }
-                                        .padding(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (noneSelected) Icons.Default.CheckCircle else Icons.Default.SubtitlesOff,
-                                        contentDescription = null,
-                                        tint = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(text = "Altyazı Kapalı", color = Color.White, fontSize = 15.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(text = "Altyazı Kapalı", color = Color.White, fontSize = 15.sp)
+                                    }
                                 }
-                            }
-                            items(subtitleTracks) { track ->
-                                var subFocused by remember { mutableStateOf(false) }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            when {
-                                                subFocused -> Color(0xFF0284C7)
-                                                track.isSelected -> Color(0xFF1D4ED8)
-                                                else -> Color(0xFF1E293B)
+                                items(subtitleTracks) { track ->
+                                    var subFocused by remember { mutableStateOf(false) }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    subFocused -> Color(0xFF0284C7)
+                                                    track.isSelected -> Color(0xFF1D4ED8)
+                                                    else -> Color(0xFF1E293B)
+                                                }
+                                            )
+                                            .border(
+                                                BorderStroke(if (subFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .focusable()
+                                            .onFocusChanged { subFocused = it.isFocused }
+                                            .clickable {
+                                                viewModel.playerManager.selectSubtitleTrack(track)
+                                                showSubtitleDialog = false
                                             }
+                                            .padding(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Subtitles,
+                                            contentDescription = null,
+                                            tint = Color.White
                                         )
-                                        .border(
-                                            BorderStroke(if (subFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .onFocusChanged { subFocused = it.isFocused }
-                                        .clickable {
-                                            viewModel.playerManager.selectSubtitleTrack(track)
-                                            showSubtitleDialog = false
-                                        }
-                                        .padding(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (track.isSelected) Icons.Default.CheckCircle else Icons.Default.Subtitles,
-                                        contentDescription = null,
-                                        tint = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(text = track.label, color = Color.White, fontSize = 15.sp)
+                                    }
                                 }
                             }
                         }
@@ -1347,9 +1528,10 @@ fun OsdFocusButton(
             .clip(RoundedCornerShape(8.dp))
             .background(if (isFocused) Color(0xFF0EA5E9) else baseColor)
             .border(
-                BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) Color.White else Color(0xFF334155)),
+                BorderStroke(if (isFocused) 2.5.dp else 1.dp, if (isFocused) Color.White else Color(0xFF334155)),
                 RoundedCornerShape(8.dp)
             )
+            .focusable()
             .onFocusChanged {
                 isFocused = it.isFocused
                 onFocusStateChanged(it.isFocused)
