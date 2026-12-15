@@ -22,17 +22,34 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -name "settings.gradle*" | head -n 1)")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          cd "$PROJECT_DIR"
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
-      - name: Read versionCode from build.gradle.kts
+      - name: Read versionCode and locate APK
         id: version
         run: |
-          VC=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n 1)
+          BUILD_GRADLE=$(find "$PROJECT_DIR" -path "*/app/build.gradle*" | head -n 1)
+          VC=$(grep -oP 'versionCode\s*=\s*\K\d+' "$BUILD_GRADLE" | head -n 1)
+          if [ -z "$VC" ]; then
+            VC=$(grep -oP 'versionCode\s+\K\d+' "$BUILD_GRADLE" | head -n 1)
+          fi
+          APK_PATH=$(find "$PROJECT_DIR" -name "app-debug.apk" | head -n 1)
           echo "code=${VC:-1}" >> $GITHUB_OUTPUT
+          echo "apk=$APK_PATH" >> $GITHUB_OUTPUT
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -40,6 +57,6 @@ jobs:
           tag_name: v${{ steps.version.outputs.code }}
           name: Orion IPTV v${{ steps.version.outputs.code }}
           body: "Otomatik derlenen yeni sürüm (v${{ steps.version.outputs.code }})."
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: ${{ steps.version.outputs.apk }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
