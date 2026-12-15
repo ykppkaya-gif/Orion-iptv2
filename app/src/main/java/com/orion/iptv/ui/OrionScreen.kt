@@ -100,7 +100,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val osdFirstButtonFocus = remember { FocusRequester() }
     var isAnyOsdControlFocused by remember { mutableStateOf(false) }
 
-    var resizeModeIndex by remember { mutableIntStateOf(1) }
+    // Varsayılan 0 (Sığdır / RESIZE_MODE_FIT): Stick donanım dekoderinde kare kilitlenmesini önler
+    var resizeModeIndex by remember { mutableIntStateOf(0) }
 
     val currentResizeMode = when (resizeModeIndex) {
         0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -117,6 +118,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         if (isFullScreen) {
             showOsd = true
             osdTrigger++
+            viewModel.playerManager.exoPlayer.playWhenReady = true
+            viewModel.playerManager.exoPlayer.play()
         }
     }
 
@@ -1643,6 +1646,9 @@ fun VideoSurface(viewModel: OrionViewModel, resizeMode: Int = AspectRatioFrameLa
         },
         update = { playerView ->
             playerView.resizeMode = resizeMode
+            if (playerView.player !== viewModel.playerManager.exoPlayer) {
+                playerView.player = viewModel.playerManager.exoPlayer
+            }
         },
         modifier = Modifier.fillMaxSize()
     )
