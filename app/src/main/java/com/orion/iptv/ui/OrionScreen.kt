@@ -1,7 +1,9 @@
 package com.orion.iptv.ui
 
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -56,7 +58,10 @@ import coil.request.ImageRequest
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
+import com.orion.iptv.update.ReleaseInfo
+import com.orion.iptv.update.UpdateManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,8 +93,35 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val nextEpisode by viewModel.nextEpisode.collectAsState()
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    // OTA Güncelleme Durumları
+    var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val currentCode = try {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode
+            }
+        } catch (_: Exception) {
+            1
+        }
+        availableUpdate = UpdateManager.checkForUpdate(currentCode)
+    }
 
     var showOsd by remember { mutableStateOf(true) }
     var showChannelDrawer by remember { mutableStateOf(false) }
@@ -164,6 +196,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
     BackHandler(enabled = true) {
         when {
+            availableUpdate != null && !isDownloadingUpdate -> availableUpdate = null
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
             showChannelDrawer -> showChannelDrawer = false
@@ -198,7 +231,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             .fillMaxSize()
             .background(Color(0xFF070B14))
             .onPreviewKeyEvent { keyEvent ->
-                if (isFullScreen && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                if (isFullScreen && availableUpdate == null && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1505,6 +1538,74 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 },
                 onM3uSubmit = { name, m3uUrl, epgUrl ->
                     viewModel.loadM3u(name, m3uUrl, epgUrl)
+                }
+            )
+        }
+
+        if (availableUpdate != null) {
+            AlertDialog(
+                onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
+                containerColor = Color(0xFF0F172A),
+                title = {
+                    Text(
+                        text = "Yeni Güncelleme (${availableUpdate!!.tagName})",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = availableUpdate!!.notes,
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 14.sp
+                        )
+                        if (isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress / 100f },
+                                color = Color(0xFF38BDF8),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "İndiriliyor: %$downloadProgress",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 13.sp
+                            )
+                        }
+                        if (updateError != null) {
+                            Text(text = updateError!!, color = Color(0xFFF87171), fontSize = 13.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isDownloadingUpdate,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        onClick = {
+                            isDownloadingUpdate = true
+                            updateError = null
+                            scope.launch {
+                                val ok = UpdateManager.downloadAndInstall(
+                                    context = context,
+                                    apkUrl = availableUpdate!!.apkUrl,
+                                    onProgress = { downloadProgress = it }
+                                )
+                                isDownloadingUpdate = false
+                                if (!ok) {
+                                    updateError = "İndirme başarısız oldu, internet bağlantısını kontrol edin."
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (isDownloadingUpdate) "Yükleniyor..." else "Şimdi Güncelle")
+                    }
+                },
+                dismissButton = {
+                    if (!isDownloadingUpdate) {
+                        TextButton(onClick = { availableUpdate = null }) {
+                            Text("Sonra", color = Color.Gray)
+                        }
+                    }
                 }
             )
         }
