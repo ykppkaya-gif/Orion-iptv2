@@ -1,5 +1,6 @@
 package com.orion.iptv.ui
 
+import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -28,6 +29,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val selectedSeries by viewModel.selectedSeries.collectAsState()
     val seriesSeasons by viewModel.seriesSeasons.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
+
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     var showOsd by remember { mutableStateOf(true) }
     var showAudioDialog by remember { mutableStateOf(false) }
@@ -204,7 +209,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             Text(
                                 text = currentChannel!!.name,
                                 color = Color.White,
-                                fontSize = 20.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -282,7 +287,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("-15 sn", color = Color.White)
                                 }
-                                Spacer(modifier = Modifier.width(16.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Button(
                                     onClick = {
                                         viewModel.playerManager.togglePlayPause()
@@ -292,7 +297,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 ) {
                                     Text(if (player.isPlaying) "Duraklat" else "Oynat")
                                 }
-                                Spacer(modifier = Modifier.width(16.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
                                 TextButton(onClick = {
                                     val target = (player.currentPosition + 15000L).coerceAtMost(totalDur)
                                     player.seekTo(target)
@@ -420,7 +425,196 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     }
                 )
             }
+        } else if (isPortrait) {
+            // DİKEY EKRAN DÜZENİ (TELEFON DİK TUTULDUĞUNDA)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0F172A))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "ORION IPTV",
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { viewModel.openSetupDialog(true) }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Ayarlar", tint = Color.White)
+                    }
+                }
+
+                // Üstte Video Önizleme Kutusu
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(Color.Black)
+                        .clickable {
+                            if (currentChannel != null) viewModel.setFullScreen(true)
+                        }
+                ) {
+                    if (currentChannel != null) {
+                        VideoSurface(viewModel)
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.setFullScreen(true) },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .background(Color(0x99000000), RoundedCornerShape(8.dp))
+                        ) {
+                            Icon(Icons.Default.Fullscreen, contentDescription = "Tam Ekran", tint = Color.White)
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = when (contentType) {
+                                    "MOVIE" -> Icons.Default.Movie
+                                    "SERIES" -> Icons.Default.VideoLibrary
+                                    else -> Icons.Default.Tv
+                                },
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = when (contentType) {
+                                    "MOVIE" -> "İzlemek için aşağıdan bir film seçin"
+                                    "SERIES" -> "Bölümleri görmek için aşağıdan dizi seçin"
+                                    else -> "İzlemek için aşağıdan bir kanal seçin"
+                                },
+                                color = Color.Gray,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+
+                // Canlı / Film / Dizi Sekmeleri + Arama
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0F172A))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ContentTypeTab("Canlı", contentType == "LIVE", Modifier.weight(1f)) {
+                            viewModel.selectContentType("LIVE")
+                        }
+                        ContentTypeTab("Film", contentType == "MOVIE", Modifier.weight(1f)) {
+                            viewModel.selectContentType("MOVIE")
+                        }
+                        ContentTypeTab("Dizi", contentType == "SERIES", Modifier.weight(1f)) {
+                            viewModel.selectContentType("SERIES")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.updateSearchQuery(it) },
+                        placeholder = {
+                            Text(
+                                text = when (contentType) {
+                                    "MOVIE" -> "Film ara..."
+                                    "SERIES" -> "Dizi ara..."
+                                    else -> "Kanal ara..."
+                                },
+                                fontSize = 13.sp,
+                                color = Color.Gray
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = Color(0xFF334155)
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Yatay Kaydırılabilir Kategori Çipleri
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
+                                onClick = { viewModel.selectGroup("FAVORITES") },
+                                label = { Text("★ Favoriler") }
+                            )
+                        }
+                        items(groups) { group ->
+                            FilterChip(
+                                selected = selectedGroup == group && searchQuery.isBlank(),
+                                onClick = { viewModel.selectGroup(group) },
+                                label = { Text(group, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                // Kanal / Film / Dizi Listesi
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color(0xFF131C31))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    if (channels.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (activePlaylist == null) {
+                                Button(
+                                    onClick = { viewModel.openSetupDialog(true) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Xtream Codes veya M3U Listesi Ekle")
+                                }
+                            } else {
+                                Text("Bu kategoride içerik bulunamadı", color = Color.Gray, fontSize = 14.sp)
+                            }
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(channels, key = { it.id }) { channel ->
+                                ChannelItemRow(
+                                    channel = channel,
+                                    isPlaying = currentChannel?.id == channel.id,
+                                    onClick = { viewModel.onChannelClicked(channel) },
+                                    onFavoriteToggle = { viewModel.toggleFavorite(channel) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else {
+            // YATAY EKRAN DÜZENİ (TELEFON YAN ÇEVRİLDİĞİNDE VEYA TV BOX'TA)
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
