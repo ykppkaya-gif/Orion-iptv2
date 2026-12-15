@@ -192,15 +192,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             var showNextEpisodeCard by remember(currentChannel) { mutableStateOf(false) }
             var autoNextCountdown by remember(currentChannel) { mutableIntStateOf(10) }
 
-            // Dizi bölümü bittiğinde veya bitmeye 15 saniye kala Sonraki Bölüm kartını göster
             LaunchedEffect(currentChannel, nextEpisode) {
                 showNextEpisodeCard = false
                 autoNextCountdown = 10
                 while (currentChannel?.contentType == "SERIES" && nextEpisode != null) {
                     val dur = player.duration
                     val pos = player.currentPosition
-                    val isEnded = player.playbackState == Player.STATE_ENDED
-                    val isNearEnd = dur > 30000L && pos >= dur - 15000L
+                    val isEnded = player.playbackState == Player.STATE_ENDED && pos > 5000L
+                    val isNearEnd = dur > 30000L && pos > 10000L && pos >= dur - 20000L
 
                     if (isEnded || isNearEnd) {
                         showNextEpisodeCard = true
@@ -244,7 +243,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     )
                 }
 
-                // Otomatik Sonraki Bölüm Kartı
                 if (showNextEpisodeCard && nextEpisode != null) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xEE0F172A)),
