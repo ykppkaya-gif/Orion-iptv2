@@ -56,11 +56,19 @@ class OrionPlayerManager(context: Context) {
             .setAllowCrossProtocolRedirects(true)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(3000, 30000, 1500, 3000)
+            .setBufferDurationsMs(
+                10000, // minBufferMs: 10 sn tampon
+                50000, // maxBufferMs: 50 sn tampon
+                2000,  // bufferForPlaybackMs: 2 sn dolunca başlat
+                4000   // bufferForPlaybackAfterRebufferMs: donma sonrası 4 sn
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
+        // EXTENSION_RENDERER_MODE_ON: Önce TV Box donanım dekoderini kullanır,
+        // desteklenmeyen ses/video kodeklerinde FFmpeg'i devreye sokar.
         val renderersFactory = NextRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
         val trackSelector = DefaultTrackSelector(context).apply {
