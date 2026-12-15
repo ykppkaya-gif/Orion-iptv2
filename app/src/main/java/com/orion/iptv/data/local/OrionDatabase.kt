@@ -6,8 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [ChannelEntity::class, EpgProgramEntity::class, PlaylistEntity::class],
-    version = 1,
+    entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class OrionDatabase : RoomDatabase() {
@@ -17,12 +17,12 @@ abstract class OrionDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: OrionDatabase? = null
 
-        fun getInstance(context: Context): OrionDatabase {
+        fun getDatabase(context: Context): OrionDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     OrionDatabase::class.java,
-                    "orion_iptv.db"
+                    "orion_iptv_db"
                 )
                     .fallbackToDestructiveMigration()
                     .build()
