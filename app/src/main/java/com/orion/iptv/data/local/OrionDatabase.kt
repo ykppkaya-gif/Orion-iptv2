@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class OrionDatabase : RoomDatabase() {
