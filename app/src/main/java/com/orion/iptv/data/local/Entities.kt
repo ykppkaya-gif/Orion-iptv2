@@ -24,7 +24,9 @@ data class ChannelEntity(
     val containerExtension: String = "mp4",
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
-    val catchupDays: Int = 0
+    val catchupDays: Int = 0,
+    val lastWatched: Long = 0L,
+    val savedPosition: Long = 0L
 )
 
 @Entity(
