@@ -50,6 +50,12 @@ interface OrionDao {
     @Query("SELECT * FROM channels WHERE contentType = :type AND isFavorite = 1 AND isHidden = 0 ORDER BY name ASC")
     fun getFavoriteChannelsByType(type: String): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE contentType = :type AND lastWatched > 0 AND isHidden = 0 ORDER BY lastWatched DESC LIMIT 100")
+    fun getRecentlyWatchedByType(type: String): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE contentType = :type AND isHidden = 0 ORDER BY id DESC LIMIT 150")
+    fun getNewlyAddedByType(type: String): Flow<List<ChannelEntity>>
+
     @Query(
         """
         SELECT * FROM channels 
@@ -76,6 +82,15 @@ interface OrionDao {
 
     @Query("UPDATE channels SET isFavorite = :isFavorite WHERE id = :channelId")
     suspend fun updateFavorite(channelId: Long, isFavorite: Boolean)
+
+    @Query("UPDATE channels SET lastWatched = :timestamp WHERE id = :channelId")
+    suspend fun updateLastWatched(channelId: Long, timestamp: Long)
+
+    @Query("UPDATE channels SET savedPosition = :positionMs, lastWatched = :timestamp WHERE id = :channelId")
+    suspend fun updatePlaybackProgress(channelId: Long, positionMs: Long, timestamp: Long)
+
+    @Query("SELECT savedPosition FROM channels WHERE id = :channelId LIMIT 1")
+    suspend fun getSavedPosition(channelId: Long): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEpgPrograms(programs: List<EpgProgramEntity>)
