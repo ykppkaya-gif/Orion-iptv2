@@ -233,9 +233,8 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         val parentLogo = _selectedSeries.value?.logoUrl ?: cachedSeriesLogo
         if (parentSeriesId > 0L) markAsWatched(parentSeriesId)
 
-        // Mevcut sezondaki veya sonraki sezondaki sıradaki bölümü bul
         val flatEpisodes = cachedSeasons.flatMap { it.episodes }
-        val currentIdx = flatEpisodes.indexOfFirst { it.episode.id == episode.id }
+        val currentIdx = flatEpisodes.indexOfFirst { it.episode.id == episode.id || it.streamUrl == streamUrl }
         val nextItem = if (currentIdx != -1 && currentIdx + 1 < flatEpisodes.size) {
             flatEpisodes[currentIdx + 1]
         } else null
