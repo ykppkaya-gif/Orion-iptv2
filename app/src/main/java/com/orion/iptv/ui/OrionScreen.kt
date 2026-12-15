@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -98,7 +97,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     var showTvSearchBar by remember { mutableStateOf(false) }
 
-    // OSD açıldığında kumanda odağını otomatik olarak butonlara veren FocusRequester
     val osdFirstButtonFocus = remember { FocusRequester() }
     var isAnyOsdControlFocused by remember { mutableStateOf(false) }
 
@@ -198,7 +196,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else {
                                 osdTrigger++
-                                false // OSD açıkken odak kontrolünü Compose'a bırak
+                                false
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
@@ -213,7 +211,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else {
                                 osdTrigger++
-                                false // OSD açıkken odak kontrolünü Compose'a bırak
+                                false
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -226,7 +224,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else {
                                 osdTrigger++
-                                false // Butonlar arasında sola geçişe izin ver
+                                false
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -239,7 +237,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else {
                                 osdTrigger++
-                                false // Butonlar arasında sağa geçişe izin ver
+                                false
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -249,7 +247,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 true
                             } else if (isAnyOsdControlFocused) {
                                 osdTrigger++
-                                false // Seçili butonun (Ses, Altyazı, Doldur vb.) tıklanmasına izin ver
+                                false
                             } else if (isVod) {
                                 viewModel.playerManager.togglePlayPause()
                                 viewModel.saveCurrentPlaybackProgress()
@@ -411,7 +409,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Tek satırda kumanda ile kolayca gezilebilen kontrol butonları
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -895,7 +892,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: ORION SİNEMATİK VİTRİN ARAYÜZÜ
+            // TV BOX / YATAY MOD: HAFİFLETİLMİŞ SİNEMATİK ARAYÜZ
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -915,11 +912,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF0284C7), Color(0xFF38BDF8))
-                                    )
-                                )
+                                .background(Color(0xFF0284C7))
                         ) {
                             Text(
                                 text = "O",
@@ -1208,14 +1201,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(125.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFF0F172A), Color(0xFF1E293B))
-                                        )
-                                    )
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                                    .height(120.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF0F172A))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
                                     .padding(14.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1228,7 +1217,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         contentDescription = featuredItem.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .width(68.dp)
+                                            .width(64.dp)
                                             .fillMaxHeight()
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(Color(0xFF090D16))
@@ -1462,14 +1451,14 @@ fun TvPosterCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF0F172A))
             .border(
                 BorderStroke(
                     width = if (isFocused) 3.dp else 1.dp,
                     color = if (isFocused) Color(0xFF38BDF8) else Color(0xFF1E293B)
                 ),
-                RoundedCornerShape(12.dp)
+                RoundedCornerShape(10.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .clickable { onClick() }
@@ -1477,7 +1466,7 @@ fun TvPosterCard(
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
                 .data(channel.logoUrl)
-                .size(220, 330)
+                .size(200, 300)
                 .crossfade(false)
                 .build(),
             contentDescription = channel.name,
@@ -1489,7 +1478,7 @@ fun TvPosterCard(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(28.dp)
+                .size(26.dp)
                 .clip(CircleShape)
                 .background(Color(0xAA090D16))
                 .clickable { onFavoriteToggle() },
@@ -1499,7 +1488,7 @@ fun TvPosterCard(
                 imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = "Favori",
                 tint = if (channel.isFavorite) Color(0xFFFACC15) else Color.White,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
         }
 
@@ -1507,12 +1496,8 @@ fun TvPosterCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xDD070B14), Color(0xFF070B14))
-                    )
-                )
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .background(Color(0xCC070B14))
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             Text(
                 text = channel.name,
