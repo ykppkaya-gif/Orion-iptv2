@@ -53,5 +53,7 @@ data class PlaylistEntity(
     val username: String = "",
     val password: String = "",
     val epgUrl: String = "",
+    val expDate: String = "",
+    val maxConnections: String = "",
     val lastUpdated: Long = System.currentTimeMillis()
 )
