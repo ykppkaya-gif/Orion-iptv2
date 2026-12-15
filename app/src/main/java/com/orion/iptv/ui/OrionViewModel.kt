@@ -11,6 +11,7 @@ import com.orion.iptv.data.local.OrionDatabase
 import com.orion.iptv.data.remote.XtreamEpisode
 import com.orion.iptv.player.OrionPlayerManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -120,7 +121,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 markAsWatched(channel.id)
                 if (channel.streamUrl.isNotBlank()) {
                     _currentChannel.value = channel
-                    playerManager.playStream(channel.streamUrl)
+                    playWithResume(channel)
                     _isFullScreen.value = true
                 } else {
                     openSeriesDialog(channel)
@@ -130,7 +131,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 markAsWatched(channel.id)
                 _currentChannel.value = channel
                 _currentEpg.value = null
-                playerManager.playStream(channel.streamUrl)
+                playWithResume(channel)
                 _isFullScreen.value = true
             }
             else -> {
@@ -141,6 +142,41 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                     playerManager.playStream(channel.streamUrl)
                     loadEpgForChannel(channel)
                 }
+            }
+        }
+    }
+
+    private fun playWithResume(channel: ChannelEntity) {
+        playerManager.playStream(channel.streamUrl)
+        if (channel.id > 0L) {
+            viewModelScope.launch {
+                val savedPos = dao.getSavedPosition(channel.id) ?: channel.savedPosition
+                if (savedPos > 5000L) {
+                    // Oynatıcı akışı hazırlayana kadar kısa bekle ve kaldığı saniyeye atla
+                    var waited = 0
+                    while (playerManager.exoPlayer.duration <= 0L && waited < 4000) {
+                        delay(200)
+                        waited += 200
+                    }
+                    val duration = playerManager.exoPlayer.duration
+                    if (duration <= 0L || savedPos < duration - 10000L) {
+                        playerManager.exoPlayer.seekTo(savedPos)
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveCurrentPlaybackProgress() {
+        val channel = _currentChannel.value ?: return
+        if (channel.contentType == "LIVE" || channel.id <= 0L) return
+        val pos = playerManager.exoPlayer.currentPosition
+        val duration = playerManager.exoPlayer.duration
+        if (pos > 3000L) {
+            // Film/bölüm son 15 saniyeye geldiyse sıfırla, değilse kaldığı yeri kaydet
+            val positionToSave = if (duration > 0L && pos >= duration - 15000L) 0L else pos
+            viewModelScope.launch {
+                dao.updatePlaybackProgress(channel.id, positionToSave, System.currentTimeMillis())
             }
         }
     }
@@ -171,8 +207,10 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
-        _selectedSeries.value?.id?.let { markAsWatched(it) }
+        val parentSeriesId = _selectedSeries.value?.id ?: 0L
+        if (parentSeriesId > 0L) markAsWatched(parentSeriesId)
         val epChannel = ChannelEntity(
+            id = parentSeriesId,
             streamId = episode.id,
             name = "$seriesName - B${episode.episodeNum}: ${episode.title}",
             groupTitle = "Dizi",
@@ -223,6 +261,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setFullScreen(fullScreen: Boolean) {
+        if (!fullScreen) {
+            saveCurrentPlaybackProgress()
+        }
         _isFullScreen.value = fullScreen
     }
 
@@ -268,6 +309,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        saveCurrentPlaybackProgress()
         super.onCleared()
         playerManager.release()
     }
