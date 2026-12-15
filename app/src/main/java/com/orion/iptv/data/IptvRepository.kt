@@ -125,12 +125,16 @@ class IptvRepository(private val dao: OrionDao) {
             val epgUrl = "$cleanUrl/xmltv.php?username=$user&password=$pass"
             dao.insertPlaylist(
                 PlaylistEntity(
+                    id = 1,
                     name = playlistName.ifBlank { "Xtream Hesabı" },
                     type = "XTREAM",
                     serverUrl = cleanUrl,
                     username = user,
                     password = pass,
-                    epgUrl = epgUrl
+                    epgUrl = epgUrl,
+                    expDate = auth.userInfo?.expDate.orEmpty(),
+                    maxConnections = auth.userInfo?.maxConnections.orEmpty(),
+                    lastUpdated = System.currentTimeMillis()
                 )
             )
 
@@ -184,10 +188,12 @@ class IptvRepository(private val dao: OrionDao) {
 
             dao.insertPlaylist(
                 PlaylistEntity(
+                    id = 1,
                     name = playlistName.ifBlank { "M3U Listesi" },
                     type = "M3U",
                     serverUrl = m3uUrl.trim(),
-                    epgUrl = epgUrl.trim()
+                    epgUrl = epgUrl.trim(),
+                    lastUpdated = System.currentTimeMillis()
                 )
             )
 
