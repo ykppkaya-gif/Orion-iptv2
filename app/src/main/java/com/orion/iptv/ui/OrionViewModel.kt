@@ -20,6 +20,14 @@ data class SeasonGroup(
     val episodes: List<EpisodeWithUrl>
 )
 
+data class NextEpisodeInfo(
+    val seriesId: Long,
+    val seriesName: String,
+    val seriesLogo: String?,
+    val episode: XtreamEpisode,
+    val streamUrl: String
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -86,6 +94,14 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingEpisodes = MutableStateFlow(false)
     val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes
 
+    private val _nextEpisode = MutableStateFlow<NextEpisodeInfo?>(null)
+    val nextEpisode: StateFlow<NextEpisodeInfo?> = _nextEpisode
+
+    private var cachedSeriesId: Long = 0L
+    private var cachedSeriesName: String = ""
+    private var cachedSeriesLogo: String? = null
+    private var cachedSeasons: List<SeasonGroup> = emptyList()
+
     init {
         viewModelScope.launch {
             groups.collect { list ->
@@ -120,6 +136,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             "SERIES" -> {
                 markAsWatched(channel.id)
                 if (channel.streamUrl.isNotBlank()) {
+                    _nextEpisode.value = null
                     _currentChannel.value = channel
                     playWithResume(channel)
                     _isFullScreen.value = true
@@ -128,6 +145,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "MOVIE" -> {
+                _nextEpisode.value = null
                 markAsWatched(channel.id)
                 _currentChannel.value = channel
                 _currentEpg.value = null
@@ -135,6 +153,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 _isFullScreen.value = true
             }
             else -> {
+                _nextEpisode.value = null
                 if (_currentChannel.value?.id == channel.id) {
                     _isFullScreen.value = true
                 } else {
@@ -152,7 +171,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 val savedPos = dao.getSavedPosition(channel.id) ?: channel.savedPosition
                 if (savedPos > 5000L) {
-                    // Oynatıcı akışı hazırlayana kadar kısa bekle ve kaldığı saniyeye atla
                     var waited = 0
                     while (playerManager.exoPlayer.duration <= 0L && waited < 4000) {
                         delay(200)
@@ -173,7 +191,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         val pos = playerManager.exoPlayer.currentPosition
         val duration = playerManager.exoPlayer.duration
         if (pos > 3000L) {
-            // Film/bölüm son 15 saniyeye geldiyse sıfırla, değilse kaldığı yeri kaydet
             val positionToSave = if (duration > 0L && pos >= duration - 15000L) 0L else pos
             viewModelScope.launch {
                 dao.updatePlaybackProgress(channel.id, positionToSave, System.currentTimeMillis())
@@ -194,9 +211,14 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
             val map = repository.getSeriesEpisodes(series.streamId)
-            _seriesSeasons.value = map.map { (season, eps) ->
+            val seasonsList = map.map { (season, eps) ->
                 SeasonGroup(seasonNumber = season, episodes = eps)
             }
+            _seriesSeasons.value = seasonsList
+            cachedSeriesId = series.id
+            cachedSeriesName = series.name
+            cachedSeriesLogo = series.logoUrl
+            cachedSeasons = seasonsList
             _isLoadingEpisodes.value = false
         }
     }
@@ -207,14 +229,33 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
-        val parentSeriesId = _selectedSeries.value?.id ?: 0L
+        val parentSeriesId = _selectedSeries.value?.id ?: cachedSeriesId
+        val parentLogo = _selectedSeries.value?.logoUrl ?: cachedSeriesLogo
         if (parentSeriesId > 0L) markAsWatched(parentSeriesId)
+
+        // Mevcut sezondaki veya sonraki sezondaki sıradaki bölümü bul
+        val flatEpisodes = cachedSeasons.flatMap { it.episodes }
+        val currentIdx = flatEpisodes.indexOfFirst { it.episode.id == episode.id }
+        val nextItem = if (currentIdx != -1 && currentIdx + 1 < flatEpisodes.size) {
+            flatEpisodes[currentIdx + 1]
+        } else null
+
+        _nextEpisode.value = nextItem?.let {
+            NextEpisodeInfo(
+                seriesId = parentSeriesId,
+                seriesName = seriesName,
+                seriesLogo = parentLogo,
+                episode = it.episode,
+                streamUrl = it.streamUrl
+            )
+        }
+
         val epChannel = ChannelEntity(
             id = parentSeriesId,
             streamId = episode.id,
             name = "$seriesName - B${episode.episodeNum}: ${episode.title}",
             groupTitle = "Dizi",
-            logoUrl = _selectedSeries.value?.logoUrl,
+            logoUrl = parentLogo,
             streamUrl = streamUrl,
             epgChannelId = null,
             contentType = "SERIES"
@@ -224,6 +265,11 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _currentEpg.value = null
         playerManager.playStream(streamUrl)
         _isFullScreen.value = true
+    }
+
+    fun playNextEpisodeNow() {
+        val next = _nextEpisode.value ?: return
+        playEpisode(next.seriesName, next.episode, next.streamUrl)
     }
 
     fun switchChannelRelative(offset: Int) {
@@ -269,6 +315,15 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSetupDialog(open: Boolean) {
         _showSetupDialog.value = open
+    }
+
+    fun refreshActivePlaylist() {
+        val playlist = activePlaylist.value ?: return
+        if (playlist.type == "XTREAM") {
+            loginXtream(playlist.name, playlist.serverUrl, playlist.username, playlist.password)
+        } else {
+            loadM3u(playlist.name, playlist.serverUrl, playlist.epgUrl)
+        }
     }
 
     fun loginXtream(name: String, url: String, user: String, pass: String) {
