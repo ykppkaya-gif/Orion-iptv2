@@ -17,7 +17,7 @@ abstract class OrionDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: OrionDatabase? = null
 
-        fun getDatabase(context: Context): OrionDatabase {
+        fun getInstance(context: Context): OrionDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
@@ -30,5 +30,7 @@ abstract class OrionDatabase : RoomDatabase() {
                 instance
             }
         }
+
+        fun getDatabase(context: Context): OrionDatabase = getInstance(context)
     }
 }
