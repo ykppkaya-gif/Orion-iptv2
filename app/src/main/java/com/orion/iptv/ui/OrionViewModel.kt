@@ -14,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class SeasonGroup(
     val seasonNumber: String,
@@ -26,6 +27,13 @@ data class NextEpisodeInfo(
     val seriesLogo: String?,
     val episode: XtreamEpisode,
     val streamUrl: String
+)
+
+private data class ParsedM3uEpisode(
+    val baseSeriesName: String,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val episodeTitle: String
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,6 +55,114 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
+    // M3U dizileri için gruplanmış bölümleri hafızada tutar
+    private val m3uGroupedEpisodes = mutableMapOf<String, List<ChannelEntity>>()
+
+    // Sezon ve bölüm ayıklayıcı regex kalıpları
+    private val seRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\bS(\d{1,2})\s*[-_.]?\s*E(\d{1,3})\b(.*)$""")
+    private val xRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\b(\d{1,2})x(\d{1,3})\b(.*)$""")
+    private val trSezonRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?(\d{1,2})\.\s*Sezon\s*(\d{1,3})\.\s*Bölüm(.*)$""")
+    private val bolumOnlyRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?(?:Bölüm|Episode|Ep\.?|B)\s*(\d{1,3})\b(.*)$""")
+
+    private fun parseEpisodeMetadata(rawName: String): ParsedM3uEpisode {
+        val trimmed = rawName.trim()
+
+        seRegex.find(trimmed)?.let { m ->
+            val base = m.groupValues[1].trim().trimEnd('-', '_', ':', '|', '.')
+            val season = m.groupValues[2].toIntOrNull() ?: 1
+            val ep = m.groupValues[3].toIntOrNull() ?: 1
+            val extra = m.groupValues[4].trim().trimStart('-', '_', ':', '|', '.')
+            return ParsedM3uEpisode(
+                baseSeriesName = base.ifBlank { trimmed },
+                seasonNumber = season,
+                episodeNumber = ep,
+                episodeTitle = extra.ifBlank { "$ep. Bölüm" }
+            )
+        }
+
+        xRegex.find(trimmed)?.let { m ->
+            val base = m.groupValues[1].trim().trimEnd('-', '_', ':', '|', '.')
+            val season = m.groupValues[2].toIntOrNull() ?: 1
+            val ep = m.groupValues[3].toIntOrNull() ?: 1
+            val extra = m.groupValues[4].trim().trimStart('-', '_', ':', '|', '.')
+            return ParsedM3uEpisode(
+                baseSeriesName = base.ifBlank { trimmed },
+                seasonNumber = season,
+                episodeNumber = ep,
+                episodeTitle = extra.ifBlank { "$ep. Bölüm" }
+            )
+        }
+
+        trSezonRegex.find(trimmed)?.let { m ->
+            val base = m.groupValues[1].trim().trimEnd('-', '_', ':', '|', '.')
+            val season = m.groupValues[2].toIntOrNull() ?: 1
+            val ep = m.groupValues[3].toIntOrNull() ?: 1
+            val extra = m.groupValues[4].trim().trimStart('-', '_', ':', '|', '.')
+            return ParsedM3uEpisode(
+                baseSeriesName = base.ifBlank { trimmed },
+                seasonNumber = season,
+                episodeNumber = ep,
+                episodeTitle = extra.ifBlank { "$ep. Bölüm" }
+            )
+        }
+
+        bolumOnlyRegex.find(trimmed)?.let { m ->
+            val base = m.groupValues[1].trim().trimEnd('-', '_', ':', '|', '.')
+            val ep = m.groupValues[2].toIntOrNull() ?: 1
+            val extra = m.groupValues[3].trim().trimStart('-', '_', ':', '|', '.')
+            return ParsedM3uEpisode(
+                baseSeriesName = base.ifBlank { trimmed },
+                seasonNumber = 1,
+                episodeNumber = ep,
+                episodeTitle = extra.ifBlank { "$ep. Bölüm" }
+            )
+        }
+
+        return ParsedM3uEpisode(
+            baseSeriesName = trimmed,
+            seasonNumber = 1,
+            episodeNumber = 1,
+            episodeTitle = trimmed
+        )
+    }
+
+    private fun groupM3uSeriesList(rawList: List<ChannelEntity>): List<ChannelEntity> {
+        if (rawList.isEmpty()) return emptyList()
+        // Eğer öğelerin streamUrl'i boşsa zaten Xtream API dizisidir, gruplamaya gerek yok
+        if (rawList.all { it.streamUrl.isBlank() }) return rawList
+
+        val groupedMap = LinkedHashMap<String, MutableList<ChannelEntity>>()
+        for (item in rawList) {
+            if (item.streamUrl.isBlank()) {
+                groupedMap.getOrPut("XTREAM_${item.id}") { mutableListOf() }.add(item)
+            } else {
+                val meta = parseEpisodeMetadata(item.name)
+                val key = meta.baseSeriesName.lowercase(Locale.ROOT)
+                groupedMap.getOrPut(key) { mutableListOf() }.add(item)
+            }
+        }
+
+        val result = ArrayList<ChannelEntity>(groupedMap.size)
+        for ((key, items) in groupedMap) {
+            val first = items.first()
+            if (first.streamUrl.isBlank()) {
+                result.add(first)
+            } else {
+                val meta = parseEpisodeMetadata(first.name)
+                m3uGroupedEpisodes[key] = items
+                result.add(
+                    first.copy(
+                        name = meta.baseSeriesName,
+                        isFavorite = items.any { it.isFavorite },
+                        lastWatched = items.maxOf { it.lastWatched },
+                        savedPosition = 0L
+                    )
+                )
+            }
+        }
+        return result
+    }
+
     val groups: StateFlow<List<String>> = _contentType
         .flatMapLatest { type -> dao.getVisibleGroupsByType(type) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -57,12 +173,15 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery
     ) { type, group, query -> Triple(type, group, query) }
         .flatMapLatest { (type, group, query) ->
-            when {
+            val flow = when {
                 query.isNotBlank() -> dao.searchChannelsByType(type, query)
                 group == "FAVORITES" -> dao.getFavoriteChannelsByType(type)
                 group == "RECENT" -> dao.getRecentlyWatchedByType(type)
                 group == "NEW" -> dao.getNewlyAddedByType(type)
                 else -> dao.getChannelsByTypeAndGroup(type, group)
+            }
+            flow.map { list ->
+                if (type == "SERIES") groupM3uSeriesList(list) else list
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -135,14 +254,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         when (channel.contentType) {
             "SERIES" -> {
                 markAsWatched(channel.id)
-                if (channel.streamUrl.isNotBlank()) {
-                    _nextEpisode.value = null
-                    _currentChannel.value = channel
-                    playWithResume(channel)
-                    _isFullScreen.value = true
-                } else {
-                    openSeriesDialog(channel)
-                }
+                openSeriesDialog(channel)
             }
             "MOVIE" -> {
                 _nextEpisode.value = null
@@ -210,10 +322,42 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _seriesSeasons.value = emptyList()
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
-            val map = repository.getSeriesEpisodes(series.streamId)
-            val seasonsList = map.map { (season, eps) ->
-                SeasonGroup(seasonNumber = season, episodes = eps)
+            val seasonsList: List<SeasonGroup> = if (series.streamUrl.isBlank()) {
+                // Xtream API dizisi
+                val map = repository.getSeriesEpisodes(series.streamId)
+                map.map { (season, eps) ->
+                    SeasonGroup(seasonNumber = season, episodes = eps)
+                }
+            } else {
+                // M3U dizisi: Hafızadaki veya veritabanındaki tüm bölümleri sezonlara göre grupla
+                val key = series.name.lowercase(Locale.ROOT)
+                val episodesRaw = m3uGroupedEpisodes[key]
+                    ?: dao.searchChannelsByType("SERIES", series.name).first()
+
+                val bySeason = linkedMapOf<Int, MutableList<EpisodeWithUrl>>()
+                for (epEntity in episodesRaw) {
+                    val meta = parseEpisodeMetadata(epEntity.name)
+                    if (!meta.baseSeriesName.equals(series.name, ignoreCase = true) && episodesRaw.size > 1) {
+                        continue
+                    }
+                    val xtreamEp = XtreamEpisode(
+                        id = epEntity.id.toString(),
+                        episodeNum = meta.episodeNumber,
+                        title = meta.episodeTitle,
+                        containerExtension = "mp4"
+                    )
+                    bySeason.getOrPut(meta.seasonNumber) { mutableListOf() }
+                        .add(EpisodeWithUrl(xtreamEp, epEntity.streamUrl))
+                }
+
+                bySeason.toSortedMap().map { (seasonNum, epList) ->
+                    SeasonGroup(
+                        seasonNumber = seasonNum.toString(),
+                        episodes = epList.sortedBy { it.episode.episodeNum }
+                    )
+                }
             }
+
             _seriesSeasons.value = seasonsList
             cachedSeriesId = series.id
             cachedSeriesName = series.name
@@ -231,7 +375,8 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     fun playEpisode(seriesName: String, episode: XtreamEpisode, streamUrl: String) {
         val parentSeriesId = _selectedSeries.value?.id ?: cachedSeriesId
         val parentLogo = _selectedSeries.value?.logoUrl ?: cachedSeriesLogo
-        if (parentSeriesId > 0L) markAsWatched(parentSeriesId)
+        val targetEntityId = episode.id.toLongOrNull() ?: parentSeriesId
+        if (targetEntityId > 0L) markAsWatched(targetEntityId)
 
         val flatEpisodes = cachedSeasons.flatMap { it.episodes }
         val currentIdx = flatEpisodes.indexOfFirst { it.episode.id == episode.id || it.streamUrl == streamUrl }
@@ -250,7 +395,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val epChannel = ChannelEntity(
-            id = parentSeriesId,
+            id = targetEntityId,
             streamId = episode.id,
             name = "$seriesName - B${episode.episodeNum}: ${episode.title}",
             groupTitle = "Dizi",
