@@ -1,6 +1,7 @@
 package com.orion.iptv.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.orion.iptv.data.EpisodeWithUrl
@@ -8,6 +9,7 @@ import com.orion.iptv.data.IptvRepository
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.EpgProgramEntity
 import com.orion.iptv.data.local.OrionDatabase
+import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
 import com.orion.iptv.player.OrionPlayerManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,8 +45,63 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = IptvRepository(dao)
     val playerManager = OrionPlayerManager(application)
 
-    val activePlaylist = dao.getActivePlaylist()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val prefs = application.getSharedPreferences("orion_account_prefs", Context.MODE_PRIVATE)
+
+    private fun loadSavedPlaylistFromPrefs(): PlaylistEntity? {
+        val type = prefs.getString("type", null) ?: return null
+        val serverUrl = prefs.getString("serverUrl", "") ?: ""
+        if (serverUrl.isBlank()) return null
+        return PlaylistEntity(
+            id = 1L,
+            name = prefs.getString("name", "Orion TV") ?: "Orion TV",
+            type = type,
+            serverUrl = serverUrl,
+            username = prefs.getString("username", "") ?: "",
+            password = prefs.getString("password", "") ?: "",
+            epgUrl = prefs.getString("epgUrl", "") ?: "",
+            expDate = prefs.getString("expDate", "") ?: "",
+            maxConnections = prefs.getString("maxConnections", "") ?: "",
+            isActive = true
+        )
+    }
+
+    private fun savePlaylistToPrefs(
+        name: String,
+        type: String,
+        serverUrl: String,
+        username: String = "",
+        password: String = "",
+        epgUrl: String = ""
+    ) {
+        prefs.edit()
+            .putString("name", name)
+            .putString("type", type)
+            .putString("serverUrl", serverUrl)
+            .putString("username", username)
+            .putString("password", password)
+            .putString("epgUrl", epgUrl)
+            .commit()
+    }
+
+    val activePlaylist: StateFlow<PlaylistEntity?> = dao.getActivePlaylist()
+        .map { dbPlaylist ->
+            if (dbPlaylist != null) {
+                prefs.edit()
+                    .putString("name", dbPlaylist.name)
+                    .putString("type", dbPlaylist.type)
+                    .putString("serverUrl", dbPlaylist.serverUrl)
+                    .putString("username", dbPlaylist.username)
+                    .putString("password", dbPlaylist.password)
+                    .putString("epgUrl", dbPlaylist.epgUrl)
+                    .putString("expDate", dbPlaylist.expDate)
+                    .putString("maxConnections", dbPlaylist.maxConnections)
+                    .apply()
+                dbPlaylist
+            } else {
+                loadSavedPlaylistFromPrefs()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, loadSavedPlaylistFromPrefs())
 
     private val _contentType = MutableStateFlow("LIVE")
     val contentType: StateFlow<String> = _contentType
@@ -55,10 +112,8 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
-    // M3U dizileri için gruplanmış bölümleri hafızada tutar
     private val m3uGroupedEpisodes = mutableMapOf<String, List<ChannelEntity>>()
 
-    // Sezon ve bölüm ayıklayıcı regex kalıpları
     private val seRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\bS(\d{1,2})\s*[-_.]?\s*E(\d{1,3})\b(.*)$""")
     private val xRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\b(\d{1,2})x(\d{1,3})\b(.*)$""")
     private val trSezonRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?(\d{1,2})\.\s*Sezon\s*(\d{1,3})\.\s*Bölüm(.*)$""")
@@ -128,7 +183,6 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun groupM3uSeriesList(rawList: List<ChannelEntity>): List<ChannelEntity> {
         if (rawList.isEmpty()) return emptyList()
-        // Eğer öğelerin streamUrl'i boşsa zaten Xtream API dizisidir, gruplamaya gerek yok
         if (rawList.all { it.streamUrl.isBlank() }) return rawList
 
         val groupedMap = LinkedHashMap<String, MutableList<ChannelEntity>>()
@@ -232,6 +286,21 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+
+        // Eğer hesap bilgisi kayıtlı ama veritabanı kanalları boşsa otomatik yeniden yükle
+        viewModelScope.launch {
+            val saved = loadSavedPlaylistFromPrefs()
+            if (saved != null) {
+                val existingGroups = dao.getVisibleGroupsByType("LIVE").first()
+                if (existingGroups.isEmpty()) {
+                    if (saved.type == "XTREAM") {
+                        loginXtream(saved.name, saved.serverUrl, saved.username, saved.password)
+                    } else {
+                        loadM3u(saved.name, saved.serverUrl, saved.epgUrl)
+                    }
+                }
+            }
+        }
     }
 
     fun selectContentType(type: String) {
@@ -323,13 +392,11 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
             val seasonsList: List<SeasonGroup> = if (series.streamUrl.isBlank()) {
-                // Xtream API dizisi
                 val map = repository.getSeriesEpisodes(series.streamId)
                 map.map { (season, eps) ->
                     SeasonGroup(seasonNumber = season, episodes = eps)
                 }
             } else {
-                // M3U dizisi: Hafızadaki veya veritabanındaki tüm bölümleri sezonlara göre grupla
                 val key = series.name.lowercase(Locale.ROOT)
                 val episodesRaw = m3uGroupedEpisodes[key]
                     ?: dao.searchChannelsByType("SERIES", series.name).first()
@@ -462,7 +529,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshActivePlaylist() {
-        val playlist = activePlaylist.value ?: return
+        val playlist = activePlaylist.value ?: loadSavedPlaylistFromPrefs() ?: return
         if (playlist.type == "XTREAM") {
             loginXtream(playlist.name, playlist.serverUrl, playlist.username, playlist.password)
         } else {
@@ -476,6 +543,13 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = "Canlı TV, Filmler ve Diziler yükleniyor..."
             val result = repository.loginWithXtream(name, url, user, pass)
             result.onSuccess { count ->
+                savePlaylistToPrefs(
+                    name = name,
+                    type = "XTREAM",
+                    serverUrl = url.trim(),
+                    username = user.trim(),
+                    password = pass.trim()
+                )
                 _statusMessage.value = "$count içerik yüklendi. EPG güncelleniyor..."
                 _showSetupDialog.value = false
                 val cleanUrl = url.trim().removeSuffix("/")
@@ -494,6 +568,12 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = "M3U listesi indiriliyor..."
             val result = repository.loadM3uPlaylist(name, m3uUrl, epgUrl)
             result.onSuccess { count ->
+                savePlaylistToPrefs(
+                    name = name,
+                    type = "M3U",
+                    serverUrl = m3uUrl.trim(),
+                    epgUrl = epgUrl.trim()
+                )
                 _statusMessage.value = "$count içerik yüklendi."
                 _showSetupDialog.value = false
                 if (epgUrl.isNotBlank()) {
