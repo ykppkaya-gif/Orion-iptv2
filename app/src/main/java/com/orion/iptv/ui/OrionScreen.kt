@@ -1,7 +1,5 @@
 package com.orion.iptv.ui
 
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -33,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +70,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val seriesSeasons by viewModel.seriesSeasons.collectAsState()
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
 
-    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
@@ -82,7 +78,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
 
-    // 0: Sığdır (FIT), 1: Doldur/Kırp (ZOOM - yan boşlukları yok eder), 2: Esnet (FILL)
+    // 0: Sığdır (FIT), 1: Doldur (ZOOM - kenar boşluklarını kapatır), 2: Esnet (FILL)
     var resizeModeIndex by remember { mutableIntStateOf(1) }
 
     val currentResizeMode = when (resizeModeIndex) {
@@ -94,20 +90,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         0 -> "Sığdır"
         1 -> "Doldur"
         else -> "Esnet"
-    }
-
-    // Tam ekrana girince otomatik yatay moda al, çıkınca sensöre bırak
-    LaunchedEffect(isFullScreen) {
-        val activity = context as? Activity
-        activity?.requestedOrientation = if (isFullScreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        }
-        if (isFullScreen) {
-            showOsd = true
-            osdTrigger++
-        }
     }
 
     LaunchedEffect(currentChannel, isFullScreen) {
@@ -197,15 +179,21 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     .fillMaxSize()
                     .background(Color.Black)
                     .focusable()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        showOsd = !showOsd
-                        if (showOsd) osdTrigger++
-                    }
             ) {
                 VideoSurface(viewModel = viewModel, resizeMode = currentResizeMode)
+
+                // PlayerView üzerinde dokunuşları yakalayan şeffaf katman
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            showOsd = !showOsd
+                            if (showOsd) osdTrigger++
+                        }
+                )
 
                 if (isBuffering) {
                     CircularProgressIndicator(
@@ -253,7 +241,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
 
-                            // Ekran Oranı / Kenar Boşluğu Kaldırma Butonu
                             Button(
                                 onClick = {
                                     resizeModeIndex = (resizeModeIndex + 1) % 3
@@ -506,12 +493,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .background(Color.Black)
-                        .clickable {
-                            if (currentChannel != null) viewModel.setFullScreen(true)
-                        }
                 ) {
                     if (currentChannel != null) {
                         VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { viewModel.setFullScreen(true) }
+                        )
                         if (isBuffering) {
                             CircularProgressIndicator(
                                 modifier = Modifier.align(Alignment.Center),
@@ -794,12 +783,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.Black)
                             .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (currentChannel != null) viewModel.setFullScreen(true)
-                            }
                     ) {
                         if (currentChannel != null) {
                             VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable { viewModel.setFullScreen(true) }
+                            )
                             if (isBuffering) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.align(Alignment.Center),
@@ -1020,6 +1011,8 @@ fun VideoSurface(viewModel: OrionViewModel, resizeMode: Int = AspectRatioFrameLa
             PlayerView(ctx).apply {
                 player = viewModel.playerManager.exoPlayer
                 useController = false
+                isClickable = false
+                isFocusable = false
                 this.resizeMode = resizeMode
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
