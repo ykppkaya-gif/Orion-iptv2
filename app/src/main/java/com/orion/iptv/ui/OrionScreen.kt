@@ -17,8 +17,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -53,7 +59,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-@OptIn(UnstableApi::class, ExperimentalLayoutApi::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun OrionMainScreen(viewModel: OrionViewModel) {
     val activePlaylist by viewModel.activePlaylist.collectAsState()
@@ -87,6 +93,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var osdTrigger by remember { mutableIntStateOf(0) }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
+    var showTvSearchBar by remember { mutableStateOf(false) }
 
     var resizeModeIndex by remember { mutableIntStateOf(1) }
 
@@ -122,19 +129,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // Tek noktadan güvenli Geri Tuşu yönetimi
     BackHandler(enabled = true) {
         when {
             showAudioDialog -> showAudioDialog = false
             showSubtitleDialog -> showSubtitleDialog = false
             selectedSeries != null -> viewModel.closeSeriesDialog()
             showSetupDialog && activePlaylist != null -> viewModel.openSetupDialog(false)
-            isFullScreen -> {
-                viewModel.setFullScreen(false)
-            }
-            searchQuery.isNotBlank() -> {
+            isFullScreen -> viewModel.setFullScreen(false)
+            showTvSearchBar -> {
+                showTvSearchBar = false
                 viewModel.updateSearchQuery("")
             }
+            searchQuery.isNotBlank() -> viewModel.updateSearchQuery("")
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressTime < 2000L) {
@@ -156,7 +162,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090D16))
+            .background(Color(0xFF070B14))
             .onPreviewKeyEvent { keyEvent ->
                 if (isFullScreen && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val isVod = currentChannel?.contentType != "LIVE"
@@ -363,52 +369,54 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (currentChannel!!.contentType == "SERIES" && nextEpisode != null) {
+                        // Standart Row/Column düzeni (Experimental API gerektirmez)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (currentChannel!!.contentType == "SERIES" && nextEpisode != null) {
+                                    Button(
+                                        onClick = { viewModel.playNextEpisodeNow() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
+                                    ) {
+                                        Icon(Icons.Default.SkipNext, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Sonraki Bölüm", maxLines = 1)
+                                    }
+                                }
                                 Button(
-                                    onClick = { viewModel.playNextEpisodeNow() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
+                                    onClick = {
+                                        resizeModeIndex = (resizeModeIndex + 1) % 3
+                                        osdTrigger++
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
                                 ) {
-                                    Icon(Icons.Default.SkipNext, contentDescription = null)
+                                    Icon(Icons.Default.AspectRatio, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Sonraki Bölüm", maxLines = 1)
+                                    Text(resizeModeLabel, maxLines = 1)
                                 }
                             }
 
-                            Button(
-                                onClick = {
-                                    resizeModeIndex = (resizeModeIndex + 1) % 3
-                                    osdTrigger++
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
-                            ) {
-                                Icon(Icons.Default.AspectRatio, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(resizeModeLabel, maxLines = 1)
-                            }
-
-                            if (audioTracks.isNotEmpty()) {
-                                Button(
-                                    onClick = { showAudioDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                ) {
-                                    Icon(Icons.Default.Audiotrack, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ses (${audioTracks.size})", maxLines = 1)
-                                }
-                            }
-                            if (subtitleTracks.isNotEmpty()) {
-                                Button(
-                                    onClick = { showSubtitleDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                ) {
-                                    Icon(Icons.Default.Subtitles, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Altyazı (${subtitleTracks.size})", maxLines = 1)
+                            if (audioTracks.isNotEmpty() || subtitleTracks.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (audioTracks.isNotEmpty()) {
+                                        Button(
+                                            onClick = { showAudioDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                        ) {
+                                            Icon(Icons.Default.Audiotrack, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Ses (${audioTracks.size})", maxLines = 1)
+                                        }
+                                    }
+                                    if (subtitleTracks.isNotEmpty()) {
+                                        Button(
+                                            onClick = { showSubtitleDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                        ) {
+                                            Icon(Icons.Default.Subtitles, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Altyazı (${subtitleTracks.size})", maxLines = 1)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -606,6 +614,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 )
             }
         } else if (isPortrait) {
+            // TELEFON DİKEY MOD
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -807,247 +816,417 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
+            // TV BOX / YATAY MOD: ORION SİNEMATİK VİTRİN ARAYÜZÜ
             Row(modifier = Modifier.fillMaxSize()) {
+                // 1. Sol Kenar İkon Menüsü (Navigation Rail)
                 Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
-                        .width(250.dp)
+                        .width(72.dp)
                         .fillMaxHeight()
-                        .background(Color(0xFF0F172A))
-                        .padding(12.dp)
+                        .background(Color(0xFF0B1120))
+                        .padding(vertical = 16.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = "ORION IPTV",
-                            color = Color(0xFF38BDF8),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { viewModel.openSetupDialog(true) }) {
-                            Icon(Icons.Default.Settings, contentDescription = "Ayarlar", tint = Color.White)
-                        }
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                    ) {
-                        ContentTypeTab("Canlı", contentType == "LIVE", Modifier.weight(1f)) {
-                            viewModel.selectContentType("LIVE")
-                        }
-                        ContentTypeTab("Film", contentType == "MOVIE", Modifier.weight(1f)) {
-                            viewModel.selectContentType("MOVIE")
-                        }
-                        ContentTypeTab("Dizi", contentType == "SERIES", Modifier.weight(1f)) {
-                            viewModel.selectContentType("SERIES")
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = {
+                        // Marka Rozeti
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF0284C7), Color(0xFF38BDF8))
+                                    )
+                                )
+                        ) {
                             Text(
-                                text = when (contentType) {
-                                    "MOVIE" -> "Film ara..."
-                                    "SERIES" -> "Dizi ara..."
-                                    else -> "Kanal ara..."
-                                },
-                                fontSize = 12.sp,
-                                color = Color.Gray
-                            )
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF334155)
-                        )
-                    )
-
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item {
-                            GroupItemRow(
-                                title = "★ Favoriler",
-                                isSelected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
-                                onClick = { viewModel.selectGroup("FAVORITES") }
+                                text = "O",
+                                color = Color.White,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 20.sp
                             )
                         }
-                        if (contentType != "LIVE") {
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        TvNavRailIcon(
+                            icon = Icons.Default.Search,
+                            label = "Ara",
+                            isSelected = showTvSearchBar,
+                            onClick = { showTvSearchBar = !showTvSearchBar }
+                        )
+                        TvNavRailIcon(
+                            icon = Icons.Default.LiveTv,
+                            label = "Canlı",
+                            isSelected = contentType == "LIVE" && !showTvSearchBar,
+                            onClick = {
+                                showTvSearchBar = false
+                                viewModel.selectContentType("LIVE")
+                            }
+                        )
+                        TvNavRailIcon(
+                            icon = Icons.Default.Movie,
+                            label = "Filmler",
+                            isSelected = contentType == "MOVIE" && !showTvSearchBar,
+                            onClick = {
+                                showTvSearchBar = false
+                                viewModel.selectContentType("MOVIE")
+                            }
+                        )
+                        TvNavRailIcon(
+                            icon = Icons.Default.VideoLibrary,
+                            label = "Diziler",
+                            isSelected = contentType == "SERIES" && !showTvSearchBar,
+                            onClick = {
+                                showTvSearchBar = false
+                                viewModel.selectContentType("SERIES")
+                            }
+                        )
+                    }
+
+                    TvNavRailIcon(
+                        icon = Icons.Default.Settings,
+                        label = "Ayarlar",
+                        isSelected = false,
+                        onClick = { viewModel.openSetupDialog(true) }
+                    )
+                }
+
+                // 2. Sağ Ana İçerik Alanı
+                if (contentType == "LIVE") {
+                    // CANLI TV GÖRÜNÜMÜ (Kategori + Kanal Listesi + Canlı Önizleme)
+                    Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Column(
+                            modifier = Modifier
+                                .width(220.dp)
+                                .fillMaxHeight()
+                                .background(Color(0xFF0F172A))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = "CANLI TV",
+                                color = Color(0xFF38BDF8),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                            if (showTvSearchBar) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { viewModel.updateSearchQuery(it) },
+                                    placeholder = { Text("Kanal ara...", fontSize = 12.sp, color = Color.Gray) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = Color(0xFF38BDF8)
+                                    )
+                                )
+                            }
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                item {
+                                    GroupItemRow(
+                                        title = "★ Favori Kanallar",
+                                        isSelected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
+                                        onClick = { viewModel.selectGroup("FAVORITES") }
+                                    )
+                                }
+                                items(groups) { group ->
+                                    GroupItemRow(
+                                        title = group,
+                                        isSelected = selectedGroup == group && searchQuery.isBlank(),
+                                        onClick = { viewModel.selectGroup(group) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .width(320.dp)
+                                .fillMaxHeight()
+                                .background(Color(0xFF131C31))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = if (searchQuery.isNotBlank()) "Arama: $searchQuery" else "$selectedGroup (${channels.size})",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(channels, key = { it.id }) { channel ->
+                                    ChannelItemRow(
+                                        channel = channel,
+                                        isPlaying = currentChannel?.id == channel.id,
+                                        onClick = { viewModel.onChannelClicked(channel) },
+                                        onFavoriteToggle = { viewModel.toggleFavorite(channel) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(16.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black)
+                                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                            ) {
+                                if (currentChannel != null) {
+                                    VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clickable { viewModel.setFullScreen(true) }
+                                    )
+                                    if (isBuffering) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.align(Alignment.Center),
+                                            color = Color(0xFF38BDF8)
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(Icons.Default.Tv, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(48.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text("İzlemek için bir kanal seçin", color = Color.Gray)
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            if (currentChannel != null) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = currentChannel!!.name,
+                                                color = Color.White,
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Button(
+                                                onClick = { viewModel.setFullScreen(true) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                            ) {
+                                                Icon(Icons.Default.Fullscreen, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Tam Ekran")
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // FİLMLER VE DİZİLER: ORION SİNEMA AFİŞ VİTRİNİ (Hero Banner + Poster Izgarası)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                    ) {
+                        // Üst Satır: Başlık + Arama Çubuğu
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (contentType == "MOVIE") "ORION SİNEMA" else "ORION DİZİ ARŞİVİ",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (showTvSearchBar || searchQuery.isNotBlank()) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { viewModel.updateSearchQuery(it) },
+                                    placeholder = {
+                                        Text(
+                                            text = if (contentType == "MOVIE") "Film adı yazın..." else "Dizi adı yazın...",
+                                            fontSize = 13.sp,
+                                            color = Color.Gray
+                                        )
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.width(280.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = Color(0xFF38BDF8),
+                                        unfocusedBorderColor = Color(0xFF334155)
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Kategori Şeritleri (Yatay Filtreler)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             item {
-                                GroupItemRow(
-                                    title = "🕒 Son İzlenen",
+                                TvCategoryChip(
+                                    label = "★ Favoriler",
+                                    isSelected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup("FAVORITES") }
+                                )
+                            }
+                            item {
+                                TvCategoryChip(
+                                    label = "🕒 Son İzlenenler",
                                     isSelected = selectedGroup == "RECENT" && searchQuery.isBlank(),
                                     onClick = { viewModel.selectGroup("RECENT") }
                                 )
                             }
                             item {
-                                GroupItemRow(
-                                    title = "✨ Yeni Eklenen",
+                                TvCategoryChip(
+                                    label = "✨ Yeni Eklenenler",
                                     isSelected = selectedGroup == "NEW" && searchQuery.isBlank(),
                                     onClick = { viewModel.selectGroup("NEW") }
                                 )
                             }
-                        }
-                        items(groups) { group ->
-                            GroupItemRow(
-                                title = group,
-                                isSelected = selectedGroup == group && searchQuery.isBlank(),
-                                onClick = { viewModel.selectGroup(group) }
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .width(340.dp)
-                        .fillMaxHeight()
-                        .background(Color(0xFF131C31))
-                        .padding(12.dp)
-                ) {
-                    val headerTitle = when {
-                        searchQuery.isNotBlank() -> "Arama: $searchQuery (${channels.size})"
-                        selectedGroup == "FAVORITES" -> "Favoriler (${channels.size})"
-                        selectedGroup == "RECENT" -> "Son İzlenen (${channels.size})"
-                        selectedGroup == "NEW" -> "Yeni Eklenen (${channels.size})"
-                        else -> "$selectedGroup (${channels.size})"
-                    }
-                    Text(
-                        text = headerTitle,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-
-                    if (channels.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (activePlaylist == null) "Başlamak için sağ üstten\nliste ekleyin"
-                                else "Bu kategoride içerik bulunamadı",
-                                color = Color.Gray,
-                                fontSize = 14.sp
-                            )
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(channels, key = { it.id }) { channel ->
-                                ChannelItemRow(
-                                    channel = channel,
-                                    isPlaying = currentChannel?.id == channel.id,
-                                    onClick = { viewModel.onChannelClicked(channel) },
-                                    onFavoriteToggle = { viewModel.toggleFavorite(channel) }
+                            items(groups) { group ->
+                                TvCategoryChip(
+                                    label = group,
+                                    isSelected = selectedGroup == group && searchQuery.isBlank(),
+                                    onClick = { viewModel.selectGroup(group) }
                                 )
                             }
                         }
-                    }
-                }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black)
-                            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                    ) {
-                        if (currentChannel != null) {
-                            VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Öne Çıkan İçerik Şeridi (Hero Banner - İlk Öğe İçin)
+                        val featuredItem = channels.firstOrNull()
+                        if (featuredItem != null && searchQuery.isBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .clickable { viewModel.setFullScreen(true) }
-                            )
-                            if (isBuffering) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    color = Color(0xFF38BDF8)
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = when (contentType) {
-                                        "MOVIE" -> Icons.Default.Movie
-                                        "SERIES" -> Icons.Default.VideoLibrary
-                                        else -> Icons.Default.Tv
-                                    },
-                                    contentDescription = null,
-                                    tint = Color(0xFF38BDF8),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = when (contentType) {
-                                        "MOVIE" -> "İzlemek için bir film seçin"
-                                        "SERIES" -> "Bölümlerini görmek için bir dizi seçin"
-                                        else -> "İzlemek için bir kanal seçin"
-                                    },
-                                    color = Color.Gray
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    if (currentChannel != null) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = currentChannel!!.name,
-                                        color = Color.White,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
+                                    .fillMaxWidth()
+                                    .height(125.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF0F172A), Color(0xFF1E293B))
+                                        )
                                     )
-                                    Button(
-                                        onClick = { viewModel.setFullScreen(true) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                    ) {
-                                        Icon(Icons.Default.Fullscreen, contentDescription = null)
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Tam Ekran")
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                                    .padding(14.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    AsyncImage(
+                                        model = featuredItem.logoUrl,
+                                        contentDescription = featuredItem.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .width(68.dp)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF090D16))
+                                    )
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "ÖNE ÇIKAN • ${featuredItem.groupTitle.uppercase(Locale.ROOT)}",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = featuredItem.name,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Button(
+                                            onClick = { viewModel.onChannelClicked(featuredItem) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (contentType == "SERIES") "Bölümleri Seç" else "Hemen İzle",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (currentChannel!!.contentType == "LIVE")
-                                        "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}"
-                                    else "Kategori: ${currentChannel!!.groupTitle}",
-                                    color = Color(0xFF38BDF8),
-                                    fontSize = 15.sp
-                                )
                             }
+
+                            Spacer(modifier = Modifier.height(14.dp))
                         }
-                    } else if (activePlaylist == null) {
-                        Button(
-                            onClick = { viewModel.openSetupDialog(true) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                            modifier = Modifier.fillMaxWidth().height(52.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Xtream Codes veya M3U Listesi Ekle", fontSize = 16.sp)
+
+                        // Afiş Poster Izgarası (2:3 Sinema Kartları)
+                        if (channels.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (activePlaylist == null) {
+                                    Button(
+                                        onClick = { viewModel.openSetupDialog(true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Xtream Codes veya M3U Listesi Ekle")
+                                    }
+                                } else {
+                                    Text("Bu kategoride içerik bulunamadı", color = Color.Gray, fontSize = 15.sp)
+                                }
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 135.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                items(channels, key = { it.id }) { item ->
+                                    TvPosterCard(
+                                        channel = item,
+                                        onClick = { viewModel.onChannelClicked(item) },
+                                        onFavoriteToggle = { viewModel.toggleFavorite(item) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1081,6 +1260,161 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     viewModel.loadM3u(name, m3uUrl, epgUrl)
                 }
             )
+        }
+    }
+}
+
+@Composable
+fun TvNavRailIcon(
+    icon: ImageVector,
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isSelected -> Color(0xFF1E293B)
+        else -> Color.Transparent
+    }
+    val tintColor = when {
+        isFocused || isSelected -> Color(0xFF38BDF8)
+        else -> Color(0xFF94A3B8)
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(
+                BorderStroke(if (isFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                RoundedCornerShape(12.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tintColor, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(text = label, color = tintColor, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
+fun TvCategoryChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        isFocused -> Color(0xFF0284C7)
+        isSelected -> Color(0xFF1D4ED8)
+        else -> Color(0xFF131C31)
+    }
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgColor)
+            .border(
+                BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) Color(0xFF7DD3FC) else Color(0xFF1E293B)),
+                RoundedCornerShape(20.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun TvPosterCard(
+    channel: ChannelEntity,
+    onClick: () -> Unit,
+    onFavoriteToggle: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0F172A))
+            .border(
+                BorderStroke(
+                    width = if (isFocused) 3.dp else 1.dp,
+                    color = if (isFocused) Color(0xFF38BDF8) else Color(0xFF1E293B)
+                ),
+                RoundedCornerShape(12.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        AsyncImage(
+            model = channel.logoUrl,
+            contentDescription = channel.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Üst sağ köşe Favori Rozeti
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color(0xAA090D16))
+                .clickable { onFavoriteToggle() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = "Favori",
+                tint = if (channel.isFavorite) Color(0xFFFACC15) else Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        // Alt Gradyan ve İsim Alanı
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xDD070B14), Color(0xFF070B14))
+                    )
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = channel.name,
+                color = if (isFocused) Color(0xFF38BDF8) else Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (channel.savedPosition > 5000L) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Kaldığı yer: ${formatDuration(channel.savedPosition)}",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 10.sp
+                )
+            }
         }
     }
 }
