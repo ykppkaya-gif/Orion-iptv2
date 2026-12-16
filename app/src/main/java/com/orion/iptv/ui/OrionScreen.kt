@@ -54,6 +54,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.PlaylistEntity
@@ -162,13 +163,13 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer) {
         if (isFullScreen && showChannelDrawer) {
-            delay(150)
+            delay(100)
             try {
                 drawerListFocus.requestFocus()
             } catch (_: Exception) {
             }
         } else if (isFullScreen && showOsd && !showChannelDrawer) {
-            delay(150)
+            delay(100)
             try {
                 osdFirstButtonFocus.requestFocus()
             } catch (_: Exception) {
@@ -457,13 +458,26 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(channels, key = { it.id }) { channel ->
+                            items(
+                                items = channels,
+                                key = { it.id },
+                                contentType = { "drawer_channel" }
+                            ) { channel ->
                                 val isCurrent = currentChannel?.id == channel.id
                                 var rowFocused by remember { mutableStateOf(false) }
                                 val itemModifier = if (isCurrent) {
                                     Modifier.focusRequester(drawerListFocus)
                                 } else {
                                     Modifier
+                                }
+                                val logoRequest = remember(channel.logoUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(channel.logoUrl)
+                                        .size(72, 72)
+                                        .crossfade(false)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .build()
                                 }
 
                                 Row(
@@ -485,24 +499,23 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                             ),
                                             RoundedCornerShape(8.dp)
                                         )
-                                        .focusable()
                                         .onFocusChanged { rowFocused = it.isFocused }
-                                        .clickable {
+                                        .focusable()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
                                             viewModel.onChannelClicked(channel)
                                             showChannelDrawer = false
                                         }
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(channel.logoUrl)
-                                            .size(96, 96)
-                                            .crossfade(false)
-                                            .build(),
+                                        model = logoRequest,
                                         contentDescription = channel.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(36.dp)
+                                            .size(34.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(Color(0xFF0F172A))
                                     )
@@ -523,15 +536,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
 
                 if (showNextEpisodeCard && nextEpisode != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xEE0F172A)),
-                        border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(20.dp)
                             .widthIn(max = 320.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xEE0F172A))
+                            .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(12.dp))
+                            .padding(14.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column {
                             Text(
                                 text = "Sonraki Bölüm ($autoNextCountdown sn)",
                                 color = Color(0xFF38BDF8),
@@ -766,7 +781,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             )
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(audioTracks) { track ->
+                                items(audioTracks, key = { it.id }) { track ->
                                     var itemFocused by remember { mutableStateOf(false) }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -784,9 +799,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                                 BorderStroke(if (itemFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
                                                 RoundedCornerShape(8.dp)
                                             )
-                                            .focusable()
                                             .onFocusChanged { itemFocused = it.isFocused }
-                                            .clickable {
+                                            .focusable()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
                                                 viewModel.playerManager.selectAudioTrack(track)
                                                 showAudioDialog = false
                                             }
@@ -845,9 +863,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                                 BorderStroke(if (noneFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
                                                 RoundedCornerShape(8.dp)
                                             )
-                                            .focusable()
                                             .onFocusChanged { noneFocused = it.isFocused }
-                                            .clickable {
+                                            .focusable()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
                                                 viewModel.playerManager.selectSubtitleTrack(null)
                                                 showSubtitleDialog = false
                                             }
@@ -862,7 +883,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         Text(text = "Altyazı Kapalı", color = Color.White, fontSize = 15.sp)
                                     }
                                 }
-                                items(subtitleTracks) { track ->
+                                items(subtitleTracks, key = { it.id }) { track ->
                                     var subFocused by remember { mutableStateOf(false) }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -880,9 +901,12 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                                 BorderStroke(if (subFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
                                                 RoundedCornerShape(8.dp)
                                             )
-                                            .focusable()
                                             .onFocusChanged { subFocused = it.isFocused }
-                                            .clickable {
+                                            .focusable()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
                                                 viewModel.playerManager.selectSubtitleTrack(track)
                                                 showSubtitleDialog = false
                                             }
@@ -1062,7 +1086,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 )
                             }
                         }
-                        items(groups) { group ->
+                        items(groups, key = { it }) { group ->
                             FilterChip(
                                 selected = selectedGroup == group && searchQuery.isBlank(),
                                 onClick = { viewModel.selectGroup(group) },
@@ -1096,7 +1120,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(channels, key = { it.id }) { channel ->
+                            items(
+                                items = channels,
+                                key = { it.id },
+                                contentType = { "portrait_channel" }
+                            ) { channel ->
                                 ChannelItemRow(
                                     channel = channel,
                                     isPlaying = currentChannel?.id == channel.id,
@@ -1109,7 +1137,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: HAFİFLETİLMİŞ SİNEMATİK ARAYÜZ
+            // TV BOX / YATAY MOD: GPU HAFİFLETİLMİŞ YÜKSEK HIZLI ARAYÜZ
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1215,14 +1243,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 )
                             }
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                item {
+                                item(key = "fav_group", contentType = "group_item") {
                                     GroupItemRow(
                                         title = "★ Favori Kanallar",
                                         isSelected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
                                         onClick = { viewModel.selectGroup("FAVORITES") }
                                     )
                                 }
-                                items(groups) { group ->
+                                items(
+                                    items = groups,
+                                    key = { it },
+                                    contentType = { "group_item" }
+                                ) { group ->
                                     GroupItemRow(
                                         title = group,
                                         isSelected = selectedGroup == group && searchQuery.isBlank(),
@@ -1247,7 +1279,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(channels, key = { it.id }) { channel ->
+                                items(
+                                    items = channels,
+                                    key = { it.id },
+                                    contentType = { "tv_channel_item" }
+                                ) { channel ->
                                     ChannelItemRow(
                                         channel = channel,
                                         isPlaying = currentChannel?.id == channel.id,
@@ -1277,7 +1313,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .clickable { viewModel.setFullScreen(true) }
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { viewModel.setFullScreen(true) }
                                     )
                                     if (isBuffering) {
                                         CircularProgressIndicator(
@@ -1300,11 +1339,15 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             Spacer(modifier = Modifier.height(14.dp))
 
                             if (currentChannel != null) {
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
-                                    modifier = Modifier.fillMaxWidth()
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0F172A))
+                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                        .padding(16.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
+                                    Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = currentChannel!!.name,
@@ -1381,28 +1424,32 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            item {
+                            item(key = "chip_fav", contentType = "cat_chip") {
                                 TvCategoryChip(
                                     label = "★ Favoriler",
                                     isSelected = selectedGroup == "FAVORITES" && searchQuery.isBlank(),
                                     onClick = { viewModel.selectGroup("FAVORITES") }
                                 )
                             }
-                            item {
+                            item(key = "chip_recent", contentType = "cat_chip") {
                                 TvCategoryChip(
                                     label = "🕒 Son İzlenenler",
                                     isSelected = selectedGroup == "RECENT" && searchQuery.isBlank(),
                                     onClick = { viewModel.selectGroup("RECENT") }
                                 )
                             }
-                            item {
+                            item(key = "chip_new", contentType = "cat_chip") {
                                 TvCategoryChip(
                                     label = "✨ Yeni Eklenenler",
                                     isSelected = selectedGroup == "NEW" && searchQuery.isBlank(),
                                     onClick = { viewModel.selectGroup("NEW") }
                                 )
                             }
-                            items(groups) { group ->
+                            items(
+                                items = groups,
+                                key = { it },
+                                contentType = { "cat_chip" }
+                            ) { group ->
                                 TvCategoryChip(
                                     label = group,
                                     isSelected = selectedGroup == group && searchQuery.isBlank(),
@@ -1415,26 +1462,31 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
                         val featuredItem = channels.firstOrNull()
                         if (featuredItem != null && searchQuery.isBlank()) {
+                            val featuredRequest = remember(featuredItem.logoUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(featuredItem.logoUrl)
+                                    .size(140, 210)
+                                    .crossfade(false)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .build()
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(120.dp)
+                                    .height(112.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF0F172A))
                                     .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
-                                    .padding(14.dp)
+                                    .padding(12.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(featuredItem.logoUrl)
-                                            .size(160, 240)
-                                            .crossfade(false)
-                                            .build(),
+                                        model = featuredRequest,
                                         contentDescription = featuredItem.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .width(64.dp)
+                                            .width(60.dp)
                                             .fillMaxHeight()
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(Color(0xFF090D16))
@@ -1456,11 +1508,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Button(
                                             onClick = { viewModel.onChannelClicked(featuredItem) },
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
                                         ) {
                                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1474,7 +1526,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
 
                         if (channels.isEmpty()) {
@@ -1495,11 +1547,15 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 135.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                items(channels, key = { it.id }) { item ->
+                                items(
+                                    items = channels,
+                                    key = { it.id },
+                                    contentType = { "vod_poster" }
+                                ) { item ->
                                     TvPosterCard(
                                         channel = item,
                                         onClick = { viewModel.onChannelClicked(item) },
@@ -1632,12 +1688,15 @@ fun OsdFocusButton(
                 BorderStroke(if (isFocused) 2.5.dp else 1.dp, if (isFocused) Color.White else Color(0xFF334155)),
                 RoundedCornerShape(8.dp)
             )
-            .focusable()
             .onFocusChanged {
                 isFocused = it.isFocused
                 onFocusStateChanged(it.isFocused)
             }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1681,7 +1740,11 @@ fun TvNavRailIcon(
                 RoundedCornerShape(12.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(vertical = 8.dp)
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tintColor, modifier = Modifier.size(22.dp))
@@ -1712,7 +1775,11 @@ fun TvCategoryChip(
                 RoundedCornerShape(20.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
         Text(
@@ -1731,7 +1798,17 @@ fun TvPosterCard(
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit
 ) {
+    val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val posterRequest = remember(channel.logoUrl) {
+        ImageRequest.Builder(context)
+            .data(channel.logoUrl)
+            .size(180, 270)
+            .crossfade(false)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build()
+    }
 
     Box(
         modifier = Modifier
@@ -1747,14 +1824,14 @@ fun TvPosterCard(
                 RoundedCornerShape(10.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(channel.logoUrl)
-                .size(200, 300)
-                .crossfade(false)
-                .build(),
+            model = posterRequest,
             contentDescription = channel.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -1767,7 +1844,10 @@ fun TvPosterCard(
                 .size(26.dp)
                 .clip(CircleShape)
                 .background(Color(0xAA090D16))
-                .clickable { onFavoriteToggle() },
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onFavoriteToggle() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1820,7 +1900,11 @@ fun ContentTypeTab(label: String, isSelected: Boolean, modifier: Modifier = Modi
             .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(vertical = 8.dp)
     ) {
         Text(
@@ -1858,7 +1942,7 @@ fun SeriesEpisodeDialog(
             } else {
                 Column(modifier = Modifier.heightIn(max = 350.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons) { sg ->
+                        items(seasons, key = { it.seasonNumber }) { sg ->
                             FilterChip(
                                 selected = selectedSeason == sg.seasonNumber,
                                 onClick = { selectedSeason = sg.seasonNumber },
@@ -1869,7 +1953,7 @@ fun SeriesEpisodeDialog(
                     Spacer(modifier = Modifier.height(10.dp))
                     val currentEpisodes = seasons.find { it.seasonNumber == selectedSeason }?.episodes.orEmpty()
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(currentEpisodes) { item ->
+                        items(currentEpisodes, key = { it.episode.id }) { item ->
                             val ep = item.episode
                             val url = item.streamUrl
                             var epFocused by remember { mutableStateOf(false) }
@@ -1884,7 +1968,11 @@ fun SeriesEpisodeDialog(
                                         RoundedCornerShape(8.dp)
                                     )
                                     .onFocusChanged { epFocused = it.isFocused }
-                                    .clickable { onEpisodeSelected(ep, url) }
+                                    .focusable()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { onEpisodeSelected(ep, url) }
                                     .padding(12.dp)
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
@@ -1952,7 +2040,11 @@ fun GroupItemRow(title: String, isSelected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
@@ -1973,11 +2065,21 @@ fun ChannelItemRow(
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit
 ) {
+    val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
     val bgColor = when {
         isFocused -> Color(0xFF0284C7)
         isPlaying -> Color(0xFF1E3A8A)
         else -> Color(0xFF0F172A)
+    }
+    val logoRequest = remember(channel.logoUrl) {
+        ImageRequest.Builder(context)
+            .data(channel.logoUrl)
+            .size(72, 96)
+            .crossfade(false)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build()
     }
 
     Row(
@@ -1991,19 +2093,19 @@ fun ChannelItemRow(
                 RoundedCornerShape(8.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { onClick() }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(channel.logoUrl)
-                .size(96, 128)
-                .crossfade(false)
-                .build(),
+            model = logoRequest,
             contentDescription = channel.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(width = 38.dp, height = if (channel.contentType == "LIVE") 38.dp else 52.dp)
+                .size(width = 36.dp, height = if (channel.contentType == "LIVE") 36.dp else 48.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color(0xFF1E293B))
         )
@@ -2084,43 +2186,44 @@ fun PlaylistSetupDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 if (activePlaylist != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                        modifier = Modifier.fillMaxWidth()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1E293B))
+                            .padding(10.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Aktif Hesap: ${activePlaylist.name}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                if (activePlaylist.expDate.isNotBlank()) {
                                     Text(
-                                        text = "Aktif Hesap: ${activePlaylist.name}",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
+                                        text = "Bitiş Tarihi: ${formatUnixDate(activePlaylist.expDate)}",
+                                        color = Color(0xFF38BDF8),
+                                        fontSize = 12.sp
                                     )
-                                    if (activePlaylist.expDate.isNotBlank()) {
-                                        Text(
-                                            text = "Bitiş Tarihi: ${formatUnixDate(activePlaylist.expDate)}",
-                                            color = Color(0xFF38BDF8),
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                    if (activePlaylist.maxConnections.isNotBlank()) {
-                                        Text(
-                                            text = "Bağlantı Limiti: ${activePlaylist.maxConnections} Cihaz",
-                                            color = Color(0xFFCBD5E1),
-                                            fontSize = 12.sp
-                                        )
-                                    }
                                 }
-                                Button(
-                                    enabled = !isLoading,
-                                    onClick = onRefreshPlaylist,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Listeyi Yenile", fontSize = 12.sp)
+                                if (activePlaylist.maxConnections.isNotBlank()) {
+                                    Text(
+                                        text = "Bağlantı Limiti: ${activePlaylist.maxConnections} Cihaz",
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 12.sp
+                                    )
                                 }
+                            }
+                            Button(
+                                enabled = !isLoading,
+                                onClick = onRefreshPlaylist,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Listeyi Yenile", fontSize = 12.sp)
                             }
                         }
                     }
