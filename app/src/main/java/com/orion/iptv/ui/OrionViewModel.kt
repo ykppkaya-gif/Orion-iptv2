@@ -12,11 +12,15 @@ import com.orion.iptv.data.local.OrionDatabase
 import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
 import com.orion.iptv.player.OrionPlayerManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class SeasonGroup(
     val seasonNumber: String,
@@ -38,7 +42,7 @@ private data class ParsedM3uEpisode(
     val episodeTitle: String
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dao = OrionDatabase.getInstance(application).orionDao()
@@ -79,7 +83,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
             .putString("username", username)
             .putString("password", password)
             .putString("epgUrl", epgUrl)
-            .commit()
+            .apply()
     }
 
     val activePlaylist: StateFlow<PlaylistEntity?> = dao.getActivePlaylist()
@@ -100,6 +104,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 loadSavedPlaylistFromPrefs()
             }
         }
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, loadSavedPlaylistFromPrefs())
 
     private val _contentType = MutableStateFlow("LIVE")
@@ -111,7 +116,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery
 
-    private val m3uGroupedEpisodes = mutableMapOf<String, List<ChannelEntity>>()
+    private val m3uGroupedEpisodes = ConcurrentHashMap<String, List<ChannelEntity>>()
 
     private val seRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\bS(\d{1,2})\s*[-_.]?\s*E(\d{1,3})\b(.*)$""")
     private val xRegex = Regex("""(?i)(.*?)(?:[\s\-_.:|]+)?\b(\d{1,2})x(\d{1,3})\b(.*)$""")
@@ -218,13 +223,19 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     val groups: StateFlow<List<String>> = _contentType
         .flatMapLatest { type -> dao.getVisibleGroupsByType(type) }
+        .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val debouncedSearchQuery: Flow<String> = _searchQuery
+        .debounce { if (it.isBlank()) 0L else 250L }
+        .distinctUntilChanged()
 
     val channels: StateFlow<List<ChannelEntity>> = combine(
         _contentType,
         _selectedGroup,
-        _searchQuery
+        debouncedSearchQuery
     ) { type, group, query -> Triple(type, group, query) }
+        .distinctUntilChanged()
         .flatMapLatest { (type, group, query) ->
             val flow = when {
                 query.isNotBlank() -> dao.searchChannelsByType(type, query)
@@ -237,6 +248,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 if (type == "SERIES") groupM3uSeriesList(list) else list
             }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _currentChannel = MutableStateFlow<ChannelEntity?>(null)
@@ -278,7 +290,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             groups.collect { list ->
                 if (list.isNotEmpty() && _selectedGroup.value == "FAVORITES") {
-                    val favs = dao.getFavoriteChannelsByType(_contentType.value).first()
+                    val favs = withContext(Dispatchers.IO) {
+                        dao.getFavoriteChannelsByType(_contentType.value).first()
+                    }
                     if (favs.isEmpty()) {
                         _selectedGroup.value = list.first()
                     }
@@ -289,7 +303,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = loadSavedPlaylistFromPrefs()
             if (saved != null) {
-                val existingGroups = dao.getVisibleGroupsByType("LIVE").first()
+                val existingGroups = withContext(Dispatchers.IO) {
+                    dao.getVisibleGroupsByType("LIVE").first()
+                }
                 if (existingGroups.isEmpty()) {
                     if (saved.type == "XTREAM") {
                         loginXtream(saved.name, saved.serverUrl, saved.username, saved.password)
@@ -303,12 +319,13 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectContentType(type: String) {
         if (_contentType.value == type) return
-        _contentType.value = type
         _searchQuery.value = ""
         _selectedGroup.value = "FAVORITES"
+        _contentType.value = type
     }
 
     fun selectGroup(group: String) {
+        if (_selectedGroup.value == group && _searchQuery.value.isBlank()) return
         _searchQuery.value = ""
         _selectedGroup.value = group
     }
@@ -348,7 +365,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         playerManager.playStream(channel.streamUrl)
         if (channel.id > 0L) {
             viewModelScope.launch {
-                val savedPos = dao.getSavedPosition(channel.id) ?: channel.savedPosition
+                val savedPos = withContext(Dispatchers.IO) {
+                    dao.getSavedPosition(channel.id) ?: channel.savedPosition
+                }
                 if (savedPos > 5000L) {
                     var waited = 0
                     while (playerManager.exoPlayer.duration <= 0L && waited < 4000) {
@@ -371,7 +390,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         val duration = playerManager.exoPlayer.duration
         if (pos > 3000L) {
             val positionToSave = if (duration > 0L && pos >= duration - 15000L) 0L else pos
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.IO) {
                 dao.updatePlaybackProgress(channel.id, positionToSave, System.currentTimeMillis())
             }
         }
@@ -379,7 +398,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun markAsWatched(channelId: Long) {
         if (channelId <= 0L) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             dao.updateLastWatched(channelId, System.currentTimeMillis())
         }
     }
@@ -389,37 +408,41 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         _seriesSeasons.value = emptyList()
         _isLoadingEpisodes.value = true
         viewModelScope.launch {
-            val seasonsList: List<SeasonGroup> = if (series.streamUrl.isBlank()) {
-                val map = repository.getSeriesEpisodes(series.streamId)
-                map.map { (season, eps) ->
-                    SeasonGroup(seasonNumber = season, episodes = eps)
-                }
-            } else {
-                val key = series.name.lowercase(Locale.ROOT)
-                val episodesRaw = m3uGroupedEpisodes[key]
-                    ?: dao.searchChannelsByType("SERIES", series.name).first()
-
-                val bySeason = linkedMapOf<Int, MutableList<EpisodeWithUrl>>()
-                for (epEntity in episodesRaw) {
-                    val meta = parseEpisodeMetadata(epEntity.name)
-                    if (!meta.baseSeriesName.equals(series.name, ignoreCase = true) && episodesRaw.size > 1) {
-                        continue
+            val seasonsList: List<SeasonGroup> = withContext(Dispatchers.Default) {
+                if (series.streamUrl.isBlank()) {
+                    val map = repository.getSeriesEpisodes(series.streamId)
+                    map.map { (season, eps) ->
+                        SeasonGroup(seasonNumber = season, episodes = eps)
                     }
-                    val xtreamEp = XtreamEpisode(
-                        id = epEntity.id.toString(),
-                        episodeNum = meta.episodeNumber,
-                        title = meta.episodeTitle,
-                        containerExtension = "mp4"
-                    )
-                    bySeason.getOrPut(meta.seasonNumber) { mutableListOf() }
-                        .add(EpisodeWithUrl(xtreamEp, epEntity.streamUrl))
-                }
+                } else {
+                    val key = series.name.lowercase(Locale.ROOT)
+                    val episodesRaw = m3uGroupedEpisodes[key]
+                        ?: withContext(Dispatchers.IO) {
+                            dao.searchChannelsByType("SERIES", series.name).first()
+                        }
 
-                bySeason.toSortedMap().map { (seasonNum, epList) ->
-                    SeasonGroup(
-                        seasonNumber = seasonNum.toString(),
-                        episodes = epList.sortedBy { it.episode.episodeNum }
-                    )
+                    val bySeason = linkedMapOf<Int, MutableList<EpisodeWithUrl>>()
+                    for (epEntity in episodesRaw) {
+                        val meta = parseEpisodeMetadata(epEntity.name)
+                        if (!meta.baseSeriesName.equals(series.name, ignoreCase = true) && episodesRaw.size > 1) {
+                            continue
+                        }
+                        val xtreamEp = XtreamEpisode(
+                            id = epEntity.id.toString(),
+                            episodeNum = meta.episodeNumber,
+                            title = meta.episodeTitle,
+                            containerExtension = "mp4"
+                        )
+                        bySeason.getOrPut(meta.seasonNumber) { mutableListOf() }
+                            .add(EpisodeWithUrl(xtreamEp, epEntity.streamUrl))
+                    }
+
+                    bySeason.toSortedMap().map { (seasonNum, epList) ->
+                        SeasonGroup(
+                            seasonNumber = seasonNum.toString(),
+                            episodes = epList.sortedBy { it.episode.episodeNum }
+                        )
+                    }
                 }
             }
 
@@ -499,7 +522,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val epgId = channel.epgChannelId
             if (!epgId.isNullOrBlank()) {
-                _currentEpg.value = dao.getCurrentProgram(epgId, System.currentTimeMillis())
+                _currentEpg.value = withContext(Dispatchers.IO) {
+                    dao.getCurrentProgram(epgId, System.currentTimeMillis())
+                }
             } else {
                 _currentEpg.value = null
             }
@@ -507,7 +532,7 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(channel: ChannelEntity) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             dao.updateFavorite(channel.id, !channel.isFavorite)
             if (_currentChannel.value?.id == channel.id) {
                 _currentChannel.value = channel.copy(isFavorite = !channel.isFavorite)
@@ -539,7 +564,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isLoading.value = true
             _statusMessage.value = "Canlı TV, Filmler ve Diziler yükleniyor..."
-            val result = repository.loginWithXtream(name, url, user, pass)
+            val result = withContext(Dispatchers.IO) {
+                repository.loginWithXtream(name, url, user, pass)
+            }
             result.onSuccess { count ->
                 savePlaylistToPrefs(
                     name = name,
@@ -551,7 +578,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 _statusMessage.value = "$count içerik yüklendi. EPG güncelleniyor..."
                 _showSetupDialog.value = false
                 val cleanUrl = url.trim().removeSuffix("/")
-                repository.syncEpg("$cleanUrl/xmltv.php?username=${user.trim()}&password=${pass.trim()}")
+                withContext(Dispatchers.IO) {
+                    repository.syncEpg("$cleanUrl/xmltv.php?username=${user.trim()}&password=${pass.trim()}")
+                }
                 _statusMessage.value = null
             }.onFailure { err ->
                 _statusMessage.value = "Hata: ${err.message}"
@@ -564,7 +593,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isLoading.value = true
             _statusMessage.value = "M3U listesi indiriliyor..."
-            val result = repository.loadM3uPlaylist(name, m3uUrl, epgUrl)
+            val result = withContext(Dispatchers.IO) {
+                repository.loadM3uPlaylist(name, m3uUrl, epgUrl)
+            }
             result.onSuccess { count ->
                 savePlaylistToPrefs(
                     name = name,
@@ -575,7 +606,9 @@ class OrionViewModel(application: Application) : AndroidViewModel(application) {
                 _statusMessage.value = "$count içerik yüklendi."
                 _showSetupDialog.value = false
                 if (epgUrl.isNotBlank()) {
-                    repository.syncEpg(epgUrl)
+                    withContext(Dispatchers.IO) {
+                        repository.syncEpg(epgUrl)
+                    }
                 }
                 _statusMessage.value = null
             }.onFailure { err ->
