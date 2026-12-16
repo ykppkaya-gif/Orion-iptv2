@@ -86,6 +86,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val playerError by viewModel.playerManager.playerError.collectAsState()
     val audioTracks by viewModel.playerManager.audioTracks.collectAsState()
     val subtitleTracks by viewModel.playerManager.subtitleTracks.collectAsState()
+    val useSoftwareDecoder by viewModel.playerManager.useSoftwareDecoder.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
 
     val selectedSeries by viewModel.selectedSeries.collectAsState()
@@ -353,7 +354,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             var showNextEpisodeCard by remember(currentChannel) { mutableStateOf(false) }
             var autoNextCountdown by remember(currentChannel) { mutableIntStateOf(8) }
 
-            DisposableEffect(player, currentChannel, nextEpisode) {
+            DisposableEffect(player, currentChannel, nextEpisode, useSoftwareDecoder) {
                 val listener = object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED &&
@@ -396,7 +397,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     .fillMaxSize()
                     .background(Color.Black)
             ) {
-                VideoSurface(viewModel = viewModel, resizeMode = currentResizeMode)
+                VideoSurface(
+                    viewModel = viewModel,
+                    resizeMode = currentResizeMode,
+                    decoderState = useSoftwareDecoder
+                )
 
                 Box(
                     modifier = Modifier
@@ -645,6 +650,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 baseColor = Color(0xFF0284C7),
                                 onFocusStateChanged = { isAnyOsdControlFocused = it },
                                 onClick = { showSubtitleDialog = true }
+                            )
+
+                            OsdFocusButton(
+                                text = if (useSoftwareDecoder) "Dekoder: SW" else "Dekoder: HW",
+                                icon = Icons.Default.Memory,
+                                baseColor = if (useSoftwareDecoder) Color(0xFFB45309) else Color(0xFF1E293B),
+                                onFocusStateChanged = { isAnyOsdControlFocused = it },
+                                onClick = {
+                                    viewModel.playerManager.toggleDecoderMode()
+                                    osdTrigger++
+                                }
                             )
 
                             if (!isVod) {
@@ -963,7 +979,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .background(Color.Black)
                 ) {
                     if (currentChannel != null) {
-                        VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                        VideoSurface(
+                            viewModel = viewModel,
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                            decoderState = useSoftwareDecoder
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1309,7 +1329,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
                             ) {
                                 if (currentChannel != null) {
-                                    VideoSurface(viewModel = viewModel, resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                    VideoSurface(
+                                        viewModel = viewModel,
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                                        decoderState = useSoftwareDecoder
+                                    )
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -2000,7 +2024,11 @@ fun SeriesEpisodeDialog(
 
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoSurface(viewModel: OrionViewModel, resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+fun VideoSurface(
+    viewModel: OrionViewModel,
+    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+    decoderState: Boolean = false
+) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -2017,8 +2045,12 @@ fun VideoSurface(viewModel: OrionViewModel, resizeMode: Int = AspectRatioFrameLa
         },
         update = { playerView ->
             playerView.resizeMode = resizeMode
-            if (playerView.player !== viewModel.playerManager.exoPlayer) {
-                playerView.player = viewModel.playerManager.exoPlayer
+            // decoderState değiştiğinde yeni oluşturulan ExoPlayer örneğini yüzeye bağlar
+            val activePlayer = viewModel.playerManager.exoPlayer
+            if (decoderState || !decoderState) {
+                if (playerView.player !== activePlayer) {
+                    playerView.player = activePlayer
+                }
             }
         },
         modifier = Modifier.fillMaxSize()
