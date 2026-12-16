@@ -51,17 +51,17 @@ class OrionPlayerManager(private val context: Context) {
     private var retryCount = 0
 
     private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-        .setUserAgent("IPTVSmartersPro")
+        .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(15_000)
         .setAllowCrossProtocolRedirects(true)
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            10_000, // minBufferMs
-            30_000, // maxBufferMs
-            1_200,  // bufferForPlaybackMs
-            2_500   // bufferForPlaybackAfterRebufferMs
+            12_000, // minBufferMs
+            35_000, // maxBufferMs
+            1_500,  // bufferForPlaybackMs
+            3_000   // bufferForPlaybackAfterRebufferMs
         )
         .setTargetBufferBytes(32 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
@@ -71,7 +71,8 @@ class OrionPlayerManager(private val context: Context) {
         parameters = buildUponParameters()
             .setPreferredAudioLanguages("tur", "tr", "eng", "en")
             .setPreferredTextLanguages("tur", "tr")
-            .setMaxVideoSize(1920, 1080)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedAudioConstraintsIfNecessary(true)
             .setExceedRendererCapabilitiesIfNecessary(true)
             .setForceHighestSupportedBitrate(false)
             .build()
@@ -82,13 +83,14 @@ class OrionPlayerManager(private val context: Context) {
 
     private fun buildExoPlayer(useSw: Boolean): ExoPlayer {
         val renderersFactory = if (useSw) {
+            // Saf Yazılım Modu (CPU)
             NextRenderersFactory(context)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true)
         } else {
-            // Saf donanım (MediaCodec) çözücüsü: Ağır çekim ve kare atlamayı önler
-            DefaultRenderersFactory(context)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            // HİBRİT HW+ MODU: Video Donanım (MediaCodec), Ses FFmpeg (AC3/EAC3/DTS)
+            NextRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
         }
 
@@ -127,10 +129,25 @@ class OrionPlayerManager(private val context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (retryCount < 3 && !currentUrl.isNullOrBlank()) {
+            val url = currentUrl
+            // Donanım dekoderi kilitlendiyse (DECODER_INIT_FAILED) otomatik olarak SW yedeğine veya alternatif akışa geç
+            if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED && !_useSoftwareDecoder.value) {
+                _playerError.value = "Donanım çözücü uyumsuz, alternatif çözücüye geçiliyor..."
+                toggleDecoderMode()
+                return
+            }
+
+            if (retryCount < 3 && !url.isNullOrBlank()) {
                 retryCount++
+                val fallbackUrl = when {
+                    retryCount == 1 && url.endsWith(".ts", ignoreCase = true) ->
+                        url.dropLast(3) + ".m3u8"
+                    retryCount == 1 && url.endsWith(".m3u8", ignoreCase = true) ->
+                        url.dropLast(5) + ".ts"
+                    else -> url
+                }
                 _playerError.value = "Yayın yenileniyor ($retryCount/3)..."
-                exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl!!))
+                exoPlayer.setMediaItem(MediaItem.fromUri(fallbackUrl))
                 exoPlayer.prepare()
                 exoPlayer.play()
             } else {
@@ -241,8 +258,16 @@ class OrionPlayerManager(private val context: Context) {
 
     fun playStream(url: String) {
         if (url.isBlank()) return
+        // Önceki kanalın donanım dekoder oturumunu temizle (DECODER_INIT_FAILED önlemi)
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+
+        // Yeni kanal her zaman hızlı donanım (HW+) modunda başlasın
+        if (_useSoftwareDecoder.value) {
+            _useSoftwareDecoder.value = false
+            exoPlayer.release()
+            exoPlayer = buildExoPlayer(useSw = false)
+        }
 
         currentUrl = url
         retryCount = 0
