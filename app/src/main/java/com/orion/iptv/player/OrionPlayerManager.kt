@@ -11,7 +11,6 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -30,7 +29,7 @@ data class MediaTrackOption(
 )
 
 @OptIn(UnstableApi::class)
-class OrionPlayerManager(context: Context) {
+class OrionPlayerManager(private val context: Context) {
 
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering
@@ -44,44 +43,53 @@ class OrionPlayerManager(context: Context) {
     private val _subtitleTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
     val subtitleTracks: StateFlow<List<MediaTrackOption>> = _subtitleTracks
 
+    private val _useSoftwareDecoder = MutableStateFlow(false)
+    val useSoftwareDecoder: StateFlow<Boolean> = _useSoftwareDecoder
+
     private var currentUrl: String? = null
     private var lastTracks: Tracks = Tracks.EMPTY
     private var retryCount = 0
 
-    val exoPlayer: ExoPlayer
+    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        .setUserAgent("IPTVSmartersPro")
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(15_000)
+        .setAllowCrossProtocolRedirects(true)
 
-    init {
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("IPTVSmartersPro")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setAllowCrossProtocolRedirects(true)
+    private val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            10_000, // minBufferMs
+            30_000, // maxBufferMs
+            1_200,  // bufferForPlaybackMs
+            2_500   // bufferForPlaybackAfterRebufferMs
+        )
+        .setTargetBufferBytes(32 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
 
-        // Zaman öncelikli dengeli tampon: Hızlı başlar, dalgalanmalarda donmayı önler
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                10_000, // minBufferMs: En az 10 sn tampon tut
-                30_000, // maxBufferMs: En fazla 30 sn (Stick RAM dostu)
-                1_200,  // bufferForPlaybackMs: 1.2 sn dolunca yayını hemen başlat
-                2_500   // bufferForPlaybackAfterRebufferMs: Takılma olursa 2.5 sn toparla
-            )
-            .setTargetBufferBytes(32 * 1024 * 1024) // 32 MB güvenli üst sınır
-            .setPrioritizeTimeOverSizeThresholds(true) // 1080p yayınlarda süre hedefini koru
+    private val trackSelector = DefaultTrackSelector(context).apply {
+        parameters = buildUponParameters()
+            .setPreferredAudioLanguages("tur", "tr", "eng", "en")
+            .setPreferredTextLanguages("tur", "tr")
+            .setMaxVideoSize(1920, 1080)
+            .setExceedRendererCapabilitiesIfNecessary(true)
+            .setForceHighestSupportedBitrate(false)
             .build()
+    }
 
-        // Donanım (MediaCodec) çözücüyü koru; sadece cihazın çözemediği kodeklerde FFmpeg devreye girsin
-        val renderersFactory = NextRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true)
+    var exoPlayer: ExoPlayer = buildExoPlayer(useSw = false)
+        private set
 
-        val trackSelector = DefaultTrackSelector(context).apply {
-            parameters = buildUponParameters()
-                .setPreferredAudioLanguages("tur", "tr", "eng", "en")
-                .setPreferredTextLanguages("tur", "tr")
-                .setMaxVideoSize(1920, 1080)
-                .setExceedRendererCapabilitiesIfNecessary(true)
-                .setForceHighestSupportedBitrate(false)
-                .build()
+    private fun buildExoPlayer(useSw: Boolean): ExoPlayer {
+        val renderersFactory = if (useSw) {
+            NextRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true)
+        } else {
+            // Saf donanım (MediaCodec) çözücüsü: Ağır çekim ve kare atlamayı önler
+            DefaultRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+                .setEnableDecoderFallback(true)
         }
 
         val audioAttributes = AudioAttributes.Builder()
@@ -89,16 +97,10 @@ class OrionPlayerManager(context: Context) {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        val livePlaybackSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
-            .setFallbackMinPlaybackSpeed(0.97f)
-            .setFallbackMaxPlaybackSpeed(1.03f)
-            .build()
-
-        exoPlayer = ExoPlayer.Builder(context, renderersFactory)
+        return ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
             .setLoadControl(loadControl)
-            .setLivePlaybackSpeedControl(livePlaybackSpeedControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -106,41 +108,55 @@ class OrionPlayerManager(context: Context) {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 playWhenReady = true
                 volume = 1.0f
-                addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        _isBuffering.value = playbackState == Player.STATE_BUFFERING
-                        if (playbackState == Player.STATE_READY) {
-                            _playerError.value = null
-                            retryCount = 0
-                        }
-                    }
-
-                    override fun onTracksChanged(tracks: Tracks) {
-                        lastTracks = tracks
-                        updateTrackLists(tracks)
-                    }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        if (retryCount < 3 && !currentUrl.isNullOrBlank()) {
-                            retryCount++
-                            _playerError.value = "Yayın yenileniyor ($retryCount/3)..."
-                            val retryItem = MediaItem.Builder()
-                                .setUri(currentUrl!!)
-                                .setLiveConfiguration(
-                                    MediaItem.LiveConfiguration.Builder()
-                                        .setTargetOffsetMs(4_000)
-                                        .build()
-                                )
-                                .build()
-                            setMediaItem(retryItem)
-                            prepare()
-                            play()
-                        } else {
-                            _playerError.value = "Yayın açılamadı (${error.errorCodeName})"
-                        }
-                    }
-                })
+                addListener(createPlayerListener())
             }
+    }
+
+    private fun createPlayerListener() = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _isBuffering.value = playbackState == Player.STATE_BUFFERING
+            if (playbackState == Player.STATE_READY) {
+                _playerError.value = null
+                retryCount = 0
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            lastTracks = tracks
+            updateTrackLists(tracks)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (retryCount < 3 && !currentUrl.isNullOrBlank()) {
+                retryCount++
+                _playerError.value = "Yayın yenileniyor ($retryCount/3)..."
+                exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl!!))
+                exoPlayer.prepare()
+                exoPlayer.play()
+            } else {
+                _playerError.value = "Yayın açılamadı (${error.errorCodeName})"
+            }
+        }
+    }
+
+    fun toggleDecoderMode() {
+        val nextSw = !_useSoftwareDecoder.value
+        _useSoftwareDecoder.value = nextSw
+        val urlToResume = currentUrl
+        val posToResume = if (exoPlayer.isCurrentMediaItemLive) 0L else exoPlayer.currentPosition
+
+        exoPlayer.stop()
+        exoPlayer.release()
+        exoPlayer = buildExoPlayer(useSw = nextSw)
+
+        if (!urlToResume.isNullOrBlank()) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(urlToResume))
+            if (posToResume > 0L) {
+                exoPlayer.seekTo(posToResume)
+            }
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }
     }
 
     private fun updateTrackLists(tracks: Tracks) {
@@ -234,18 +250,7 @@ class OrionPlayerManager(context: Context) {
         _audioTracks.value = emptyList()
         _subtitleTracks.value = emptyList()
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(url)
-            .setLiveConfiguration(
-                MediaItem.LiveConfiguration.Builder()
-                    .setTargetOffsetMs(4_000)
-                    .setMinPlaybackSpeed(0.97f)
-                    .setMaxPlaybackSpeed(1.03f)
-                    .build()
-            )
-            .build()
-
-        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.setMediaItem(MediaItem.fromUri(url))
         exoPlayer.prepare()
         exoPlayer.play()
     }
