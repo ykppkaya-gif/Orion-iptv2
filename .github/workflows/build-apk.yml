@@ -3,6 +3,8 @@ name: Build and Release Orion APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'signing/**'
   workflow_dispatch:
 
 permissions:
@@ -27,20 +29,31 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Create Fixed Signing Keystore
+      - name: Prepare Fixed Signing Keystore
         run: |
           mkdir -p ~/.android
-          rm -f ~/.android/debug.keystore
-          keytool -genkeypair -v \
-            -keystore ~/.android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -startdate "2025/01/01 00:00:00" \
-            -dname "CN=OrionIPTV,O=Orion,C=TR"
+          if [ -f "signing/orion-fixed.keystore" ]; then
+            echo "Mevcut sabit imza anahtari kullaniliyor..."
+            cp signing/orion-fixed.keystore ~/.android/debug.keystore
+          else
+            echo "Ilk kez sabit imza anahtari uretiliyor ve depoya kaydediliyor..."
+            mkdir -p signing
+            keytool -genkeypair -v \
+              -keystore signing/orion-fixed.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=OrionIPTV,O=Orion,C=TR"
+            cp signing/orion-fixed.keystore ~/.android/debug.keystore
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add signing/orion-fixed.keystore
+            git commit -m "Sabit imza anahtari (keystore) eklendi"
+            git push
+          fi
 
       - name: Build Debug APK
         run: |
