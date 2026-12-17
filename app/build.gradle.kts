@@ -13,11 +13,23 @@ android {
         applicationId = "com.orion.iptv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.0"
+        versionCode = 8
+        versionName = "1.7"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../signing/orion-fixed.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
