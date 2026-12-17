@@ -157,7 +157,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             viewModel.playerManager.exoPlayer.playWhenReady = true
             viewModel.playerManager.exoPlayer.play()
         } else {
+            // Menüde gezerken arka planda video çözülmez -> Moonstar gibi akıcı olur
             showChannelDrawer = false
+            viewModel.playerManager.exoPlayer.pause()
         }
     }
 
@@ -974,30 +976,32 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .background(Color.Black)
                 ) {
                     if (currentChannel != null) {
-                        VideoSurface(
-                            viewModel = viewModel,
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                            decoderState = useSoftwareDecoder
-                        )
-                        Box(
+                        val logoRequest = remember(currentChannel!!.logoUrl) {
+                            ImageRequest.Builder(context)
+                                .data(currentChannel!!.logoUrl)
+                                .size(180, 180)
+                                .allowHardware(true)
+                                .crossfade(false)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .build()
+                        }
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clickable { viewModel.setFullScreen(true) }
-                        )
-                        if (isBuffering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center),
-                                color = Color(0xFF38BDF8)
-                            )
-                        }
-                        IconButton(
-                            onClick = { viewModel.setFullScreen(true) },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .background(Color(0x99000000), RoundedCornerShape(8.dp))
+                                .clickable { viewModel.setFullScreen(true) },
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Default.Fullscreen, contentDescription = "Tam Ekran", tint = Color.White)
+                            AsyncImage(
+                                model = logoRequest,
+                                contentDescription = currentChannel!!.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(68.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(currentChannel!!.name, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("İzlemek için dokunun", color = Color(0xFF38BDF8), fontSize = 12.sp)
                         }
                     } else {
                         Column(
@@ -1152,7 +1156,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: GPU HAFİFLETİLMİŞ YÜKSEK HIZLI ARAYÜZ
+            // TV BOX / YATAY MOD: MOONSTAR SEVİYESİNDE AKIŞKAN, HAFİF ARAYÜZ
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1280,7 +1284,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
                         Column(
                             modifier = Modifier
-                                .width(320.dp)
+                                .width(340.dp)
                                 .fillMaxHeight()
                                 .background(Color(0xFF131C31))
                                 .padding(12.dp)
@@ -1308,87 +1312,76 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
 
+                        // Sağ panel: Canlı video yerine hafif kanal kartı (sıfır CPU/GPU yükü)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .padding(16.dp)
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // GPU maskesi (clip) kaldırıldı -> menüde kasmayı azaltır
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .background(Color.Black)
-                                    .border(1.dp, Color(0xFF1E293B))
-                            ) {
-                                if (currentChannel != null) {
-                                    VideoSurface(
-                                        viewModel = viewModel,
-                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                                        decoderState = useSoftwareDecoder
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null
-                                            ) { viewModel.setFullScreen(true) }
-                                    )
-                                    if (isBuffering) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.align(Alignment.Center),
-                                            color = Color(0xFF38BDF8)
-                                        )
-                                    }
-                                } else {
-                                    Column(
-                                        modifier = Modifier.align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(Icons.Default.Tv, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(48.dp))
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text("İzlemek için bir kanal seçin", color = Color.Gray)
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             if (currentChannel != null) {
-                                Box(
+                                val logoRequest = remember(currentChannel!!.logoUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(currentChannel!!.logoUrl)
+                                        .size(160, 160)
+                                        .allowHardware(true)
+                                        .crossfade(false)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .build()
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
-                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                                        .padding(16.dp)
+                                        .background(Color(0xFF0F172A), RoundedCornerShape(16.dp))
+                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                                        .padding(28.dp)
                                 ) {
-                                    Column {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = currentChannel!!.name,
-                                                color = Color.White,
-                                                fontSize = 19.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Button(
-                                                onClick = { viewModel.setFullScreen(true) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                            ) {
-                                                Icon(Icons.Default.Fullscreen, contentDescription = null)
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Tam Ekran")
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}",
-                                            color = Color(0xFF38BDF8),
-                                            fontSize = 14.sp
-                                        )
+                                    AsyncImage(
+                                        model = logoRequest,
+                                        contentDescription = currentChannel!!.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(100.dp)
+                                            .background(Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                            .padding(8.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        text = currentChannel!!.name,
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = currentEpg?.title ?: "Şu anki program bilgisi mevcut değil",
+                                        color = Color(0xFF38BDF8),
+                                        fontSize = 14.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(20.dp))
+                                    Button(
+                                        onClick = { viewModel.setFullScreen(true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Tam Ekran İzle", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                     }
+                                }
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.Tv, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(64.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text("İzlemek için bir kanal seçin", color = Color.Gray, fontSize = 16.sp)
                                 }
                             }
                         }
@@ -1476,74 +1469,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
-
-                        val featuredItem = channels.firstOrNull()
-                        if (featuredItem != null && searchQuery.isBlank()) {
-                            val featuredRequest = remember(featuredItem.logoUrl) {
-                                ImageRequest.Builder(context)
-                                    .data(featuredItem.logoUrl)
-                                    .size(120, 180)
-                                    .allowHardware(true)
-                                    .crossfade(false)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .build()
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(112.dp)
-                                    .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    AsyncImage(
-                                        model = featuredRequest,
-                                        contentDescription = featuredItem.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .width(60.dp)
-                                            .fillMaxHeight()
-                                            .background(Color(0xFF090D16), RoundedCornerShape(8.dp))
-                                    )
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "ÖNE ÇIKAN • ${featuredItem.groupTitle.uppercase(Locale.ROOT)}",
-                                            color = Color(0xFF38BDF8),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = featuredItem.name,
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Button(
-                                            onClick = { viewModel.onChannelClicked(featuredItem) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = if (contentType == "SERIES") "Bölümleri Seç" else "Hemen İzle",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-                        }
 
                         if (channels.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
