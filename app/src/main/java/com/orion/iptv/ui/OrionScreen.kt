@@ -34,7 +34,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1315,13 +1314,13 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 .fillMaxHeight()
                                 .padding(16.dp)
                         ) {
+                            // GPU maskesi (clip) kaldırıldı -> menüde kasmayı azaltır
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(12.dp))
                                     .background(Color.Black)
-                                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color(0xFF1E293B))
                             ) {
                                 if (currentChannel != null) {
                                     VideoSurface(
