@@ -68,7 +68,8 @@ class IptvRepository(private val dao: OrionDao) {
                         name = stream.name,
                         groupTitle = liveCategories[stream.categoryId] ?: "Diğer",
                         logoUrl = stream.streamIcon,
-                        streamUrl = "$cleanUrl/live/$user/$pass/${stream.streamId}.ts",
+                        // .ts yerine .m3u8 (HLS) — donanım çözücünün kilitlenmesini önler
+                        streamUrl = "$cleanUrl/live/$user/$pass/${stream.streamId}.m3u8",
                         epgChannelId = stream.epgChannelId,
                         contentType = "LIVE",
                         catchupDays = stream.tvArchiveDuration ?: 0
@@ -182,8 +183,16 @@ class IptvRepository(private val dao: OrionDao) {
             dao.clearAllChannels()
             var count = 0
             StreamParsers.parseM3uStream(bodyStream) { batch ->
-                dao.insertChannels(batch)
-                count += batch.size
+                // M3U içindeki canlı .ts linklerini .m3u8 (HLS) yap
+                val hlsBatch = batch.map { ch ->
+                    if (ch.contentType == "LIVE" && ch.streamUrl.endsWith(".ts", ignoreCase = true)) {
+                        ch.copy(streamUrl = ch.streamUrl.dropLast(3) + ".m3u8")
+                    } else {
+                        ch
+                    }
+                }
+                dao.insertChannels(hlsBatch)
+                count += hlsBatch.size
             }
 
             dao.insertPlaylist(
