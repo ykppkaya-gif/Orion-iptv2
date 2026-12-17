@@ -165,28 +165,28 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     }
 
     LaunchedEffect(currentChannel, isFullScreen) {
+        val player = viewModel.playerManager.exoPlayer
         if (isFullScreen) {
             showOsd = true
             showChannelDrawer = false
             osdTrigger++
-            val player = viewModel.playerManager.exoPlayer
-            player.playWhenReady = true
-            if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-                player.prepare()
-            }
-            player.play()
-        } else {
-            showChannelDrawer = false
-            if (currentChannel != null && currentChannel?.contentType == "LIVE") {
-                delay(200L)
-                val player = viewModel.playerManager.exoPlayer
+            if (currentChannel != null) {
                 player.playWhenReady = true
                 if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                     player.prepare()
                 }
                 player.play()
-            } else {
-                viewModel.playerManager.exoPlayer.pause()
+            }
+        } else {
+            showChannelDrawer = false
+            if (currentChannel != null && currentChannel?.contentType == "LIVE") {
+                player.playWhenReady = true
+                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                    player.prepare()
+                }
+                player.play()
+            } else if (currentChannel?.contentType != "LIVE") {
+                player.pause()
             }
         }
     }
@@ -216,6 +216,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             } catch (_: Exception) {
             }
         } else {
+            // Tam ekrandan ana menüye dönüldüğünde odağı en soldaki "Ara" ikonuna değil,
+            // doğrudan o an izlenen kanalın satırına ver
             isAnyOsdControlFocused = false
             if (contentType == "LIVE" && channels.isNotEmpty()) {
                 val currentIndex = channels.indexOfFirst { it.id == currentChannel?.id }.coerceAtLeast(0)
@@ -236,6 +238,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
+    // Kontrol paneli 6 saniye boyunca etkileşim olmazsa otomatik gizlenir
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
         if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
             delay(6000L)
@@ -458,6 +461,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             ) {
                 VideoSurface(
                     viewModel = viewModel,
+                    modifier = Modifier.fillMaxSize(),
                     resizeMode = currentResizeMode,
                     decoderState = useSoftwareDecoder
                 )
@@ -1055,6 +1059,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     if (currentChannel != null) {
                         VideoSurface(
                             viewModel = viewModel,
+                            modifier = Modifier.fillMaxSize(),
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
                             decoderState = useSoftwareDecoder
                         )
@@ -1225,6 +1230,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
+            // TV BOX / YATAY MOD: NET ODAK ÇERÇEVESİ + TEK PLAYERVIEW ÖNİZLEME
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1407,6 +1413,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 if (currentChannel != null) {
                                     VideoSurface(
                                         viewModel = viewModel,
+                                        modifier = Modifier.fillMaxSize(),
                                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
                                         decoderState = useSoftwareDecoder
                                     )
@@ -2032,6 +2039,7 @@ fun SeriesEpisodeDialog(
 @Composable
 fun VideoSurface(
     viewModel: OrionViewModel,
+    modifier: Modifier = Modifier,
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     decoderState: Boolean = false
 ) {
@@ -2052,13 +2060,6 @@ fun VideoSurface(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            // Yüzey ayrıldığında oynatıcıyı serbest bırakma, sadece referansı ayır
-            playerView.player = null
-        }
-    }
-
     AndroidView(
         factory = { playerView },
         update = { pv ->
@@ -2067,15 +2068,15 @@ fun VideoSurface(
             if (pv.player !== activePlayer) {
                 pv.player = activePlayer
             }
-            if (activePlayer.playbackState == Player.STATE_READY && !activePlayer.isPlaying) {
+            if (decoderState || !decoderState) {
                 activePlayer.playWhenReady = true
+                if (activePlayer.playbackState == Player.STATE_IDLE || activePlayer.playbackState == Player.STATE_ENDED) {
+                    activePlayer.prepare()
+                }
                 activePlayer.play()
             }
-            if (decoderState || !decoderState) {
-                // Dekoder değiştiğinde update bloğunun tetiklenmesini sağlar
-            }
         },
-        modifier = Modifier.fillMaxSize()
+        modifier = modifier
     )
 }
 
