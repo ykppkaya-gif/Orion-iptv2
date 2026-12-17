@@ -13,7 +13,7 @@ android {
         applicationId = "com.orion.iptv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 15
+        versionCode = 16
         versionName = "1.7"
     }
 
