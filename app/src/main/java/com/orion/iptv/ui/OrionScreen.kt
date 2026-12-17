@@ -56,6 +56,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
@@ -199,10 +200,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             viewModel.playerManager.exoPlayer.play()
         } else {
             showChannelDrawer = false
-            // Menüde hızlı gezerken donmaması için 450ms bekle,
+            // Menüde hızlı gezerken donmaması için 700ms bekle,
             // kullanıcı kanalın üstünde durursa küçük canlı önizleme başlasın
             if (currentChannel != null && currentChannel?.contentType == "LIVE") {
-                delay(450L)
+                delay(700L)
                 viewModel.playerManager.exoPlayer.playWhenReady = true
                 viewModel.playerManager.exoPlayer.play()
             } else {
@@ -543,7 +544,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 val logoRequest = remember(channel.logoUrl) {
                                     ImageRequest.Builder(context)
                                         .data(channel.logoUrl)
-                                        .size(64, 64)
+                                        .size(48, 48)
+                                        .precision(Precision.INEXACT)
                                         .allowHardware(true)
                                         .crossfade(false)
                                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -1837,6 +1839,7 @@ fun TvPosterCard(
         ImageRequest.Builder(context)
             .data(channel.logoUrl)
             .size(150, 225)
+            .precision(Precision.INEXACT)
             .allowHardware(true)
             .crossfade(false)
             .diskCachePolicy(CachePolicy.ENABLED)
@@ -2114,7 +2117,8 @@ fun ChannelItemRow(
     val logoRequest = remember(channel.logoUrl) {
         ImageRequest.Builder(context)
             .data(channel.logoUrl)
-            .size(64, 64)
+            .size(48, 48)
+            .precision(Precision.INEXACT)
             .allowHardware(true)
             .crossfade(false)
             .diskCachePolicy(CachePolicy.ENABLED)
@@ -2163,14 +2167,18 @@ fun ChannelItemRow(
                 )
             }
         }
-        IconButton(onClick = onFavoriteToggle, modifier = Modifier.size(30.dp)) {
-            Icon(
-                imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                contentDescription = "Favori",
-                tint = if (channel.isFavorite) Color(0xFFFACC15) else if (isFocused) Color.White else Color.Gray,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Icon(
+            imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+            contentDescription = "Favori",
+            tint = if (channel.isFavorite) Color(0xFFFACC15) else if (isFocused) Color.White else Color.Gray,
+            modifier = Modifier
+                .size(28.dp)
+                .padding(4.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onFavoriteToggle() }
+        )
     }
 }
 
