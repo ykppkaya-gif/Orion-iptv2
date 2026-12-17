@@ -187,7 +187,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // DÜZELTİLDİ: Kontrol paneli odağa takılmadan 4 saniye sonra otomatik gizlenir
+    // Kontrol paneli odağa takılmadan 4 saniye sonra otomatik gizlenir
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
         if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
             delay(4000L)
@@ -236,11 +236,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            // DÜZELTİLDİ: Canlı yayında panel kapalıyken Sol tuş ana ekran kanal listesine döner
                             if (!isVod) {
                                 if (showOsd && isAnyOsdControlFocused) {
                                     osdTrigger++
-                                    false // Alt panel açıksa butonlar arası geçişe izin ver
+                                    false
                                 } else {
                                     viewModel.setFullScreen(false)
                                     true
@@ -478,7 +477,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 val logoRequest = remember(channel.logoUrl) {
                                     ImageRequest.Builder(context)
                                         .data(channel.logoUrl)
-                                        .size(72, 72)
+                                        .size(64, 64)
+                                        .allowHardware(true)
                                         .crossfade(false)
                                         .diskCachePolicy(CachePolicy.ENABLED)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
@@ -489,19 +489,17 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = itemModifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .height(50.dp)
                                         .background(
                                             when {
                                                 rowFocused -> Color(0xFF0284C7)
                                                 isCurrent -> Color(0xFF1E3A8A)
                                                 else -> Color(0xFF131C31)
-                                            }
+                                            },
+                                            RoundedCornerShape(8.dp)
                                         )
                                         .border(
-                                            BorderStroke(
-                                                if (rowFocused) 2.dp else 1.dp,
-                                                if (rowFocused) Color.White else Color(0xFF1E293B)
-                                            ),
+                                            BorderStroke(2.dp, if (rowFocused) Color.White else Color(0xFF1E293B)),
                                             RoundedCornerShape(8.dp)
                                         )
                                         .onFocusChanged { rowFocused = it.isFocused }
@@ -513,16 +511,15 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                             viewModel.onChannelClicked(channel)
                                             showChannelDrawer = false
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .padding(horizontal = 10.dp)
                                 ) {
                                     AsyncImage(
                                         model = logoRequest,
                                         contentDescription = channel.name,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFF0F172A))
+                                            .size(32.dp)
+                                            .background(Color(0xFF0F172A), RoundedCornerShape(4.dp))
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
@@ -546,8 +543,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             .align(Alignment.TopEnd)
                             .padding(20.dp)
                             .widthIn(max = 320.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xEE0F172A))
+                            .background(Color(0xEE0F172A), RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(12.dp))
                             .padding(14.dp)
                     ) {
@@ -803,16 +799,16 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 when {
                                                     itemFocused -> Color(0xFF0284C7)
                                                     track.isSelected -> Color(0xFF1D4ED8)
                                                     else -> Color(0xFF1E293B)
-                                                }
+                                                },
+                                                RoundedCornerShape(8.dp)
                                             )
                                             .border(
-                                                BorderStroke(if (itemFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                BorderStroke(2.dp, if (itemFocused) Color(0xFF7DD3FC) else Color.Transparent),
                                                 RoundedCornerShape(8.dp)
                                             )
                                             .onFocusChanged { itemFocused = it.isFocused }
@@ -867,16 +863,16 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 when {
                                                     noneFocused -> Color(0xFF0284C7)
                                                     noneSelected -> Color(0xFF1D4ED8)
                                                     else -> Color(0xFF1E293B)
-                                                }
+                                                },
+                                                RoundedCornerShape(8.dp)
                                             )
                                             .border(
-                                                BorderStroke(if (noneFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                BorderStroke(2.dp, if (noneFocused) Color(0xFF7DD3FC) else Color.Transparent),
                                                 RoundedCornerShape(8.dp)
                                             )
                                             .onFocusChanged { noneFocused = it.isFocused }
@@ -905,16 +901,16 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
                                             .background(
                                                 when {
                                                     subFocused -> Color(0xFF0284C7)
                                                     track.isSelected -> Color(0xFF1D4ED8)
                                                     else -> Color(0xFF1E293B)
-                                                }
+                                                },
+                                                RoundedCornerShape(8.dp)
                                             )
                                             .border(
-                                                BorderStroke(if (subFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                                BorderStroke(2.dp, if (subFocused) Color(0xFF7DD3FC) else Color.Transparent),
                                                 RoundedCornerShape(8.dp)
                                             )
                                             .onFocusChanged { subFocused = it.isFocused }
@@ -1176,8 +1172,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(42.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF0284C7))
+                                .background(Color(0xFF0284C7), CircleShape)
                         ) {
                             Text(
                                 text = "O",
@@ -1366,8 +1361,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0F172A))
+                                        .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
                                         .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
                                         .padding(16.dp)
                                 ) {
@@ -1489,7 +1483,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             val featuredRequest = remember(featuredItem.logoUrl) {
                                 ImageRequest.Builder(context)
                                     .data(featuredItem.logoUrl)
-                                    .size(140, 210)
+                                    .size(120, 180)
+                                    .allowHardware(true)
                                     .crossfade(false)
                                     .diskCachePolicy(CachePolicy.ENABLED)
                                     .memoryCachePolicy(CachePolicy.ENABLED)
@@ -1499,8 +1494,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(112.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0F172A))
+                                    .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
                                     .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             ) {
@@ -1512,8 +1506,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                         modifier = Modifier
                                             .width(60.dp)
                                             .fillMaxHeight()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFF090D16))
+                                            .background(Color(0xFF090D16), RoundedCornerShape(8.dp))
                                     )
                                     Spacer(modifier = Modifier.width(16.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1706,10 +1699,9 @@ fun OsdFocusButton(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isFocused) Color(0xFF0EA5E9) else baseColor)
+            .background(if (isFocused) Color(0xFF0EA5E9) else baseColor, RoundedCornerShape(8.dp))
             .border(
-                BorderStroke(if (isFocused) 2.5.dp else 1.dp, if (isFocused) Color.White else Color(0xFF334155)),
+                BorderStroke(2.dp, if (isFocused) Color.White else Color(0xFF334155)),
                 RoundedCornerShape(8.dp)
             )
             .onFocusChanged {
@@ -1757,10 +1749,9 @@ fun TvNavRailIcon(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
+            .background(bgColor, RoundedCornerShape(12.dp))
             .border(
-                BorderStroke(if (isFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                BorderStroke(2.dp, if (isFocused) Color(0xFF7DD3FC) else Color.Transparent),
                 RoundedCornerShape(12.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
@@ -1792,10 +1783,9 @@ fun TvCategoryChip(
 
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(bgColor)
+            .background(bgColor, RoundedCornerShape(20.dp))
             .border(
-                BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) Color(0xFF7DD3FC) else Color(0xFF1E293B)),
+                BorderStroke(2.dp, if (isFocused) Color(0xFF7DD3FC) else Color(0xFF1E293B)),
                 RoundedCornerShape(20.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
@@ -1824,10 +1814,13 @@ fun TvPosterCard(
 ) {
     val context = LocalContext.current
     var isFocused by remember { mutableStateOf(false) }
+    val borderColor = if (isFocused) Color(0xFF38BDF8) else Color(0xFF1E293B)
+
     val posterRequest = remember(channel.logoUrl) {
         ImageRequest.Builder(context)
             .data(channel.logoUrl)
-            .size(180, 270)
+            .size(150, 225)
+            .allowHardware(true)
             .crossfade(false)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -1838,15 +1831,8 @@ fun TvPosterCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF0F172A))
-            .border(
-                BorderStroke(
-                    width = if (isFocused) 3.dp else 1.dp,
-                    color = if (isFocused) Color(0xFF38BDF8) else Color(0xFF1E293B)
-                ),
-                RoundedCornerShape(10.dp)
-            )
+            .background(Color(0xFF0F172A), RoundedCornerShape(10.dp))
+            .border(3.dp, borderColor, RoundedCornerShape(10.dp))
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(
@@ -1866,8 +1852,7 @@ fun TvPosterCard(
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
                 .size(26.dp)
-                .clip(CircleShape)
-                .background(Color(0xAA090D16))
+                .background(Color(0xAA090D16), CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -1894,11 +1879,10 @@ fun TvPosterCard(
                 color = if (isFocused) Color(0xFF38BDF8) else Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (channel.savedPosition > 5000L) {
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Kaldığı yer: ${formatDuration(channel.savedPosition)}",
                     color = Color(0xFF38BDF8),
@@ -1921,8 +1905,7 @@ fun ContentTypeTab(label: String, isSelected: Boolean, modifier: Modifier = Modi
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(bgColor)
+            .background(bgColor, RoundedCornerShape(6.dp))
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(
@@ -1985,10 +1968,9 @@ fun SeriesEpisodeDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (epFocused) Color(0xFF0284C7) else Color(0xFF1E293B))
+                                    .background(if (epFocused) Color(0xFF0284C7) else Color(0xFF1E293B), RoundedCornerShape(8.dp))
                                     .border(
-                                        BorderStroke(if (epFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
+                                        BorderStroke(2.dp, if (epFocused) Color(0xFF7DD3FC) else Color.Transparent),
                                         RoundedCornerShape(8.dp)
                                     )
                                     .onFocusChanged { epFocused = it.isFocused }
@@ -2068,17 +2050,18 @@ fun GroupItemRow(title: String, isSelected: Boolean, onClick: () -> Unit) {
     }
 
     Box(
+        contentAlignment = Alignment.CenterStart,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(bgColor)
+            .height(42.dp)
+            .background(bgColor, RoundedCornerShape(8.dp))
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp)
     ) {
         Text(
             text = title,
@@ -2105,10 +2088,13 @@ fun ChannelItemRow(
         isPlaying -> Color(0xFF1E3A8A)
         else -> Color(0xFF0F172A)
     }
+    val borderColor = if (isFocused) Color(0xFF7DD3FC) else Color.Transparent
+
     val logoRequest = remember(channel.logoUrl) {
         ImageRequest.Builder(context)
             .data(channel.logoUrl)
-            .size(72, 96)
+            .size(64, 64)
+            .allowHardware(true)
             .crossfade(false)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -2119,52 +2105,49 @@ fun ChannelItemRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(bgColor)
-            .border(
-                BorderStroke(if (isFocused) 2.dp else 0.dp, Color(0xFF7DD3FC)),
-                RoundedCornerShape(8.dp)
-            )
+            .height(54.dp)
+            .background(bgColor, RoundedCornerShape(8.dp))
+            .border(2.dp, borderColor, RoundedCornerShape(8.dp))
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp)
     ) {
         AsyncImage(
             model = logoRequest,
             contentDescription = channel.name,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier
-                .size(width = 36.dp, height = if (channel.contentType == "LIVE") 36.dp else 48.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF1E293B))
+                .size(34.dp)
+                .background(Color(0xFF1E293B), RoundedCornerShape(4.dp))
         )
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = channel.name,
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (channel.contentType != "LIVE" && channel.savedPosition > 5000L) {
                 Text(
                     text = "Kaldığı yer: ${formatDuration(channel.savedPosition)}",
                     color = Color(0xFF38BDF8),
-                    fontSize = 11.sp
+                    fontSize = 10.sp
                 )
             }
         }
-        IconButton(onClick = onFavoriteToggle, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onFavoriteToggle, modifier = Modifier.size(30.dp)) {
             Icon(
                 imageVector = if (channel.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = "Favori",
-                tint = if (channel.isFavorite) Color(0xFFFACC15) else Color.Gray
+                tint = if (channel.isFavorite) Color(0xFFFACC15) else Color.Gray,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -2222,8 +2205,7 @@ fun PlaylistSetupDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1E293B))
+                            .background(Color(0xFF1E293B), RoundedCornerShape(8.dp))
                             .padding(10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
