@@ -87,9 +87,9 @@ class OrionPlayerManager(private val context: Context) {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true)
         } else {
-            // Saf Android Donanım Çözücüsü (MediaCodec) — stop-motion ve asılı kalmayı önler
-            DefaultRenderersFactory(context)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            // HİBRİT: Video Donanım (MediaCodec), MP2/AC3 Ses ise otomatik FFmpeg
+            NextRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
         }
 
@@ -129,12 +129,6 @@ class OrionPlayerManager(private val context: Context) {
 
         override fun onPlayerError(error: PlaybackException) {
             val url = currentUrl
-            if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED && !_useSoftwareDecoder.value) {
-                _playerError.value = "Donanım çözücü uyumsuz, alternatif çözücüye geçiliyor..."
-                toggleDecoderMode()
-                return
-            }
-
             if (retryCount < 3 && !url.isNullOrBlank()) {
                 retryCount++
                 val fallbackUrl = when {
