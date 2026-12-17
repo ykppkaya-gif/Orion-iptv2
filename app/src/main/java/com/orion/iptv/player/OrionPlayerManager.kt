@@ -1,6 +1,8 @@
 package com.orion.iptv.player
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -49,6 +51,7 @@ class OrionPlayerManager(private val context: Context) {
     private var currentUrl: String? = null
     private var lastTracks: Tracks = Tracks.EMPTY
     private var retryCount = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
@@ -58,12 +61,12 @@ class OrionPlayerManager(private val context: Context) {
 
     private val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            12_000, // minBufferMs
-            35_000, // maxBufferMs
-            1_500,  // bufferForPlaybackMs
-            3_000   // bufferForPlaybackAfterRebufferMs
+            15_000, // minBufferMs
+            45_000, // maxBufferMs
+            2_500,  // bufferForPlaybackMs
+            4_000   // bufferForPlaybackAfterRebufferMs
         )
-        .setTargetBufferBytes(32 * 1024 * 1024)
+        .setTargetBufferBytes(48 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
@@ -108,6 +111,7 @@ class OrionPlayerManager(private val context: Context) {
             .build()
             .apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
                 playWhenReady = true
                 volume = 1.0f
                 addListener(createPlayerListener())
@@ -155,17 +159,27 @@ class OrionPlayerManager(private val context: Context) {
         val urlToResume = currentUrl
         val posToResume = if (exoPlayer.isCurrentMediaItemLive) 0L else exoPlayer.currentPosition
 
+        mainHandler.removeCallbacksAndMessages(null)
+
+        // 1. Önce mevcut oynatıcının yüzeyini ve medyalarını temizle
         exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        exoPlayer.clearVideoSurface()
         exoPlayer.release()
+
+        // 2. Yeni oynatıcıyı oluştur
         exoPlayer = buildExoPlayer(useSw = nextSw)
 
+        // 3. Amlogic MediaCodec çipinin serbest kalması için 250ms bekle ve yayını yeniden bağla
         if (!urlToResume.isNullOrBlank()) {
-            exoPlayer.setMediaItem(MediaItem.fromUri(urlToResume))
-            if (posToResume > 0L) {
-                exoPlayer.seekTo(posToResume)
-            }
-            exoPlayer.prepare()
-            exoPlayer.play()
+            mainHandler.postDelayed({
+                exoPlayer.setMediaItem(MediaItem.fromUri(urlToResume))
+                if (posToResume > 0L) {
+                    exoPlayer.seekTo(posToResume)
+                }
+                exoPlayer.prepare()
+                exoPlayer.play()
+            }, 250L)
         }
     }
 
@@ -251,11 +265,13 @@ class OrionPlayerManager(private val context: Context) {
 
     fun playStream(url: String) {
         if (url.isBlank()) return
+        mainHandler.removeCallbacksAndMessages(null)
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
 
         if (_useSoftwareDecoder.value) {
             _useSoftwareDecoder.value = false
+            exoPlayer.clearVideoSurface()
             exoPlayer.release()
             exoPlayer = buildExoPlayer(useSw = false)
         }
@@ -276,6 +292,8 @@ class OrionPlayerManager(private val context: Context) {
     }
 
     fun release() {
+        mainHandler.removeCallbacksAndMessages(null)
+        exoPlayer.clearVideoSurface()
         exoPlayer.release()
     }
 }
