@@ -71,6 +71,7 @@ class OrionPlayerManager(private val context: Context) {
         parameters = buildUponParameters()
             .setPreferredAudioLanguages("tur", "tr", "eng", "en")
             .setPreferredTextLanguages("tur", "tr")
+            .setTunnelingEnabled(false) // Amlogic siyah ekran / donanım kilitlenmesini önler
             .setExceedVideoConstraintsIfNecessary(true)
             .setExceedAudioConstraintsIfNecessary(true)
             .setExceedRendererCapabilitiesIfNecessary(true)
