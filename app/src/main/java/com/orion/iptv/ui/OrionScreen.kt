@@ -147,6 +147,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val osdFirstButtonFocus = remember { FocusRequester() }
     val drawerListFocus = remember { FocusRequester() }
     val drawerListState = rememberLazyListState()
+    val channelListFocus = remember { FocusRequester() }
+    val channelListState = rememberLazyListState()
     var isAnyOsdControlFocused by remember { mutableStateOf(false) }
 
     var resizeModeIndex by remember { mutableIntStateOf(0) }
@@ -209,7 +211,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             } catch (_: Exception) {
             }
         } else {
+            // Tam ekrandan ana menüye dönüldüğünde odağı en soldaki "Ara" ikonuna değil,
+            // doğrudan o an izlenen kanalın satırına ver
             isAnyOsdControlFocused = false
+            if (contentType == "LIVE" && channels.isNotEmpty()) {
+                val currentIndex = channels.indexOfFirst { it.id == currentChannel?.id }.coerceAtLeast(0)
+                channelListState.scrollToItem(currentIndex)
+                delay(60)
+                try {
+                    channelListFocus.requestFocus()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -1352,15 +1365,26 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyColumn(
+                                state = channelListState,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 items(
                                     items = channels,
                                     key = { it.id },
                                     contentType = { "tv_channel_item" }
                                 ) { channel ->
+                                    val isCurrent = currentChannel?.id == channel.id
+                                    val isFirstWhenNone = currentChannel == null && channels.firstOrNull()?.id == channel.id
+                                    val itemModifier = if (isCurrent || isFirstWhenNone) {
+                                        Modifier.focusRequester(channelListFocus)
+                                    } else {
+                                        Modifier
+                                    }
                                     ChannelItemRow(
                                         channel = channel,
-                                        isPlaying = currentChannel?.id == channel.id,
+                                        isPlaying = isCurrent,
+                                        modifier = itemModifier,
                                         onClick = { viewModel.onChannelClicked(channel) },
                                         onFavoriteToggle = { viewModel.toggleFavorite(channel) }
                                     )
@@ -2082,6 +2106,7 @@ fun GroupItemRow(title: String, isSelected: Boolean, onClick: () -> Unit) {
 fun ChannelItemRow(
     channel: ChannelEntity,
     isPlaying: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onFavoriteToggle: () -> Unit
 ) {
@@ -2108,7 +2133,7 @@ fun ChannelItemRow(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
             .background(bgColor, RoundedCornerShape(8.dp))
