@@ -169,16 +169,24 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             showOsd = true
             showChannelDrawer = false
             osdTrigger++
-            viewModel.playerManager.exoPlayer.playWhenReady = true
-            viewModel.playerManager.exoPlayer.play()
+            val player = viewModel.playerManager.exoPlayer
+            player.playWhenReady = true
+            if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                player.prepare()
+            }
+            player.play()
         } else {
             showChannelDrawer = false
             // Menüde hızlı gezerken donmaması için 700ms bekle,
             // kullanıcı kanalın üstünde durursa küçük canlı önizleme başlasın
             if (currentChannel != null && currentChannel?.contentType == "LIVE") {
                 delay(700L)
-                viewModel.playerManager.exoPlayer.playWhenReady = true
-                viewModel.playerManager.exoPlayer.play()
+                val player = viewModel.playerManager.exoPlayer
+                player.playWhenReady = true
+                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                    player.prepare()
+                }
+                player.play()
             } else {
                 viewModel.playerManager.exoPlayer.pause()
             }
@@ -2037,29 +2045,44 @@ fun VideoSurface(
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     decoderState: Boolean = false
 ) {
+    val context = LocalContext.current
+    val playerView = remember {
+        PlayerView(context).apply {
+            player = viewModel.playerManager.exoPlayer
+            useController = false
+            isClickable = false
+            isFocusable = false
+            keepScreenOn = true
+            setShutterBackgroundColor(android.graphics.Color.BLACK)
+            this.resizeMode = resizeMode
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            // Yüzey yok edildiğinde oynatıcıyı serbest bırakma, sadece referansı ayır
+            playerView.player = null
+        }
+    }
+
     AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                player = viewModel.playerManager.exoPlayer
-                useController = false
-                isClickable = false
-                isFocusable = false
-                keepScreenOn = true
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                this.resizeMode = resizeMode
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-        },
-        update = { playerView ->
-            playerView.resizeMode = resizeMode
+        factory = { playerView },
+        update = { pv ->
+            pv.resizeMode = resizeMode
             val activePlayer = viewModel.playerManager.exoPlayer
+            if (pv.player !== activePlayer) {
+                pv.player = activePlayer
+            }
+            if (activePlayer.playbackState == Player.STATE_READY && !activePlayer.isPlaying) {
+                activePlayer.playWhenReady = true
+                activePlayer.play()
+            }
             if (decoderState || !decoderState) {
-                if (playerView.player !== activePlayer) {
-                    playerView.player = activePlayer
-                }
+                // Dekoder değiştiğinde update bloğunun tetiklenmesini sağlar
             }
         },
         modifier = Modifier.fillMaxSize()
