@@ -109,41 +109,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    // OTA Güncelleme Durumları
+    // Otomatik OTA Güncelleme Durumları (İlk açılışta kontrol edilir)
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var isCheckingUpdate by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableIntStateOf(0) }
     var updateError by remember { mutableStateOf<String?>(null) }
-
-    val checkUpdateManually: () -> Unit = {
-        scope.launch {
-            isCheckingUpdate = true
-            val currentCode = try {
-                val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.packageManager.getPackageInfo(context.packageName, 0)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    pInfo.longVersionCode.toInt()
-                } else {
-                    @Suppress("DEPRECATION")
-                    pInfo.versionCode
-                }
-            } catch (_: Exception) {
-                1
-            }
-            val found = UpdateManager.checkForUpdate(currentCode)
-            isCheckingUpdate = false
-            if (found != null) {
-                availableUpdate = found
-            } else {
-                Toast.makeText(context, "Uygulama zaten güncel", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     LaunchedEffect(Unit) {
         val currentCode = try {
@@ -173,6 +143,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     var showTvSearchBar by remember { mutableStateOf(false) }
 
+    val fullScreenFocus = remember { FocusRequester() }
     val osdFirstButtonFocus = remember { FocusRequester() }
     val drawerListFocus = remember { FocusRequester() }
     val drawerListState = rememberLazyListState()
@@ -218,15 +189,23 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             if (currentIndex >= 0) {
                 drawerListState.scrollToItem(currentIndex)
             }
-            delay(50)
+            delay(40)
             try {
                 drawerListFocus.requestFocus()
             } catch (_: Exception) {
             }
         } else if (isFullScreen && showOsd && !showChannelDrawer) {
-            delay(50)
+            delay(40)
             try {
                 osdFirstButtonFocus.requestFocus()
+            } catch (_: Exception) {
+            }
+        } else if (isFullScreen) {
+            // Menü ve çekmece kapalıyken odağı tam ekran katmanına geri ver
+            isAnyOsdControlFocused = false
+            delay(20)
+            try {
+                fullScreenFocus.requestFocus()
             } catch (_: Exception) {
             }
         } else {
@@ -285,8 +264,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF070B14))
+            .focusRequester(fullScreenFocus)
+            .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (isFullScreen && availableUpdate == null && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    // Basılı tutma / çift tetiklenmeyi tüm yön tuşlarında engelle
+                    if (keyEvent.nativeKeyEvent.repeatCount > 0) {
+                        return@onPreviewKeyEvent true
+                    }
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -384,9 +369,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            if (keyEvent.nativeKeyEvent.repeatCount > 0) {
-                                return@onPreviewKeyEvent true
-                            }
                             if (showChannelDrawer) {
                                 false
                             } else if (!showOsd) {
@@ -1613,8 +1595,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 isLoading = isLoading,
                 statusMessage = statusMessage,
                 canDismiss = activePlaylist != null,
-                isCheckingUpdate = isCheckingUpdate,
-                onCheckUpdate = { checkUpdateManually() },
                 onDismiss = { viewModel.openSetupDialog(false) },
                 onRefreshPlaylist = { viewModel.refreshActivePlaylist() },
                 onXtreamSubmit = { name, url, user, pass ->
@@ -2188,8 +2168,6 @@ fun PlaylistSetupDialog(
     isLoading: Boolean,
     statusMessage: String?,
     canDismiss: Boolean,
-    isCheckingUpdate: Boolean,
-    onCheckUpdate: () -> Unit,
     onDismiss: () -> Unit,
     onRefreshPlaylist: () -> Unit,
     onXtreamSubmit: (String, String, String, String) -> Unit,
@@ -2363,23 +2341,9 @@ fun PlaylistSetupDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    enabled = !isCheckingUpdate && !isLoading,
-                    onClick = onCheckUpdate
-                ) {
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF38BDF8))
-                    } else {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF38BDF8))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Güncelle", color = Color(0xFF38BDF8))
-                    }
-                }
-                if (canDismiss && !isLoading) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Kapat", color = Color.Gray)
-                    }
+            if (canDismiss && !isLoading) {
+                TextButton(onClick = onDismiss) {
+                    Text("Kapat", color = Color.Gray)
                 }
             }
         }
