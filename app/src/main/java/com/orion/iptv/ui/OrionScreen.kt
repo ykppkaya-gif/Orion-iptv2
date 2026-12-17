@@ -177,10 +177,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             player.play()
         } else {
             showChannelDrawer = false
-            // Menüde hızlı gezerken donmaması için 700ms bekle,
-            // kullanıcı kanalın üstünde durursa küçük canlı önizleme başlasın
             if (currentChannel != null && currentChannel?.contentType == "LIVE") {
-                delay(700L)
+                delay(200L)
                 val player = viewModel.playerManager.exoPlayer
                 player.playWhenReady = true
                 if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
@@ -211,7 +209,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             } catch (_: Exception) {
             }
         } else if (isFullScreen) {
-            // Menü ve çekmece kapalıyken odağı tam ekran katmanına geri ver
             isAnyOsdControlFocused = false
             delay(20)
             try {
@@ -219,8 +216,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             } catch (_: Exception) {
             }
         } else {
-            // Tam ekrandan ana menüye dönüldüğünde odağı en soldaki "Ara" ikonuna değil,
-            // doğrudan o an izlenen kanalın satırına ver
             isAnyOsdControlFocused = false
             if (contentType == "LIVE" && channels.isNotEmpty()) {
                 val currentIndex = channels.indexOfFirst { it.id == currentChannel?.id }.coerceAtLeast(0)
@@ -241,7 +236,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // Kontrol paneli 6 saniye boyunca etkileşim olmazsa otomatik gizlenir
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
         if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
             delay(6000L)
@@ -289,7 +283,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (isFullScreen && availableUpdate == null && !showAudioDialog && !showSubtitleDialog && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    // Basılı tutma / çift tetiklenmeyi tüm yön tuşlarında engelle
                     if (keyEvent.nativeKeyEvent.repeatCount > 0) {
                         return@onPreviewKeyEvent true
                     }
@@ -323,7 +316,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     osdTrigger++
                                     true
                                 } else {
-                                    // Alt panel açık veya kapalı fark etmeksizin Sağ tuş -> Anında Kanal Listesi
                                     showOsd = false
                                     isAnyOsdControlFocused = false
                                     showChannelDrawer = true
@@ -1233,7 +1225,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: NET ODAK ÇERÇEVESİ + GECİKMELİ CANLI ÖNİZLEME
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1400,7 +1391,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
 
-                        // Sağ panel: Gecikmeli (donmayan) canlı önizleme + EPG kartı
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -2064,7 +2054,7 @@ fun VideoSurface(
 
     DisposableEffect(Unit) {
         onDispose {
-            // Yüzey yok edildiğinde oynatıcıyı serbest bırakma, sadece referansı ayır
+            // Yüzey ayrıldığında oynatıcıyı serbest bırakma, sadece referansı ayır
             playerView.player = null
         }
     }
