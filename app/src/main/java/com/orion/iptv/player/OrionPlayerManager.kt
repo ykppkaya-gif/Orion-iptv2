@@ -83,14 +83,13 @@ class OrionPlayerManager(private val context: Context) {
 
     private fun buildExoPlayer(useSw: Boolean): ExoPlayer {
         val renderersFactory = if (useSw) {
-            // Saf Yazılım Modu (CPU)
             NextRenderersFactory(context)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                 .setEnableDecoderFallback(true)
         } else {
-            // HİBRİT HW+ MODU: Video Donanım (MediaCodec), Ses FFmpeg (AC3/EAC3/DTS)
-            NextRenderersFactory(context)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Saf Android Donanım Çözücüsü (MediaCodec) — stop-motion ve asılı kalmayı önler
+            DefaultRenderersFactory(context)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
                 .setEnableDecoderFallback(true)
         }
 
@@ -130,7 +129,6 @@ class OrionPlayerManager(private val context: Context) {
 
         override fun onPlayerError(error: PlaybackException) {
             val url = currentUrl
-            // Donanım dekoderi kilitlendiyse (DECODER_INIT_FAILED) otomatik olarak SW yedeğine veya alternatif akışa geç
             if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED && !_useSoftwareDecoder.value) {
                 _playerError.value = "Donanım çözücü uyumsuz, alternatif çözücüye geçiliyor..."
                 toggleDecoderMode()
@@ -258,11 +256,9 @@ class OrionPlayerManager(private val context: Context) {
 
     fun playStream(url: String) {
         if (url.isBlank()) return
-        // Önceki kanalın donanım dekoder oturumunu temizle (DECODER_INIT_FAILED önlemi)
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
 
-        // Yeni kanal her zaman hızlı donanım (HW+) modunda başlasın
         if (_useSoftwareDecoder.value) {
             _useSoftwareDecoder.value = false
             exoPlayer.release()
