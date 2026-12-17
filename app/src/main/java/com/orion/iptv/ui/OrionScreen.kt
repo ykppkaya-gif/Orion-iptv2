@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +94,15 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
     val nextEpisode by viewModel.nextEpisode.collectAsState()
 
+    // Ulusal kategorisini her zaman en üste al (Favorilerin hemen altına)
+    val sortedGroups = remember(groups) {
+        groups.sortedWith(
+            compareByDescending<String> {
+                it.contains("ULUSAL", ignoreCase = true)
+            }
+        )
+    }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val configuration = LocalConfiguration.current
@@ -101,8 +111,38 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     // OTA Güncelleme Durumları
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableIntStateOf(0) }
     var updateError by remember { mutableStateOf<String?>(null) }
+
+    val checkUpdateManually: () -> Unit = {
+        scope.launch {
+            isCheckingUpdate = true
+            val currentCode = try {
+                val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pInfo.longVersionCode.toInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    pInfo.versionCode
+                }
+            } catch (_: Exception) {
+                1
+            }
+            val found = UpdateManager.checkForUpdate(currentCode)
+            isCheckingUpdate = false
+            if (found != null) {
+                availableUpdate = found
+            } else {
+                Toast.makeText(context, "Uygulama zaten güncel", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val currentCode = try {
@@ -134,6 +174,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
 
     val osdFirstButtonFocus = remember { FocusRequester() }
     val drawerListFocus = remember { FocusRequester() }
+    val drawerListState = rememberLazyListState()
     var isAnyOsdControlFocused by remember { mutableStateOf(false) }
 
     var resizeModeIndex by remember { mutableIntStateOf(0) }
@@ -157,21 +198,32 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             viewModel.playerManager.exoPlayer.playWhenReady = true
             viewModel.playerManager.exoPlayer.play()
         } else {
-            // Menüde gezerken arka planda video çözülmez -> yüksek akıcılık
             showChannelDrawer = false
-            viewModel.playerManager.exoPlayer.pause()
+            // Menüde hızlı gezerken donmaması için 450ms bekle,
+            // kullanıcı kanalın üstünde durursa küçük canlı önizleme başlasın
+            if (currentChannel != null && currentChannel?.contentType == "LIVE") {
+                delay(450L)
+                viewModel.playerManager.exoPlayer.playWhenReady = true
+                viewModel.playerManager.exoPlayer.play()
+            } else {
+                viewModel.playerManager.exoPlayer.pause()
+            }
         }
     }
 
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer) {
         if (isFullScreen && showChannelDrawer) {
-            delay(100)
+            val currentIndex = channels.indexOfFirst { it.id == currentChannel?.id }
+            if (currentIndex >= 0) {
+                drawerListState.scrollToItem(currentIndex)
+            }
+            delay(50)
             try {
                 drawerListFocus.requestFocus()
             } catch (_: Exception) {
             }
         } else if (isFullScreen && showOsd && !showChannelDrawer) {
-            delay(100)
+            delay(50)
             try {
                 osdFirstButtonFocus.requestFocus()
             } catch (_: Exception) {
@@ -188,10 +240,10 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // Kontrol paneli odağa takılmadan 4 saniye sonra otomatik gizlenir
+    // Kontrol paneli 6 saniye boyunca etkileşim olmazsa otomatik gizlenir
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
         if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
-            delay(4000L)
+            delay(6000L)
             showOsd = false
         }
     }
@@ -260,18 +312,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!isVod) {
                                 if (showChannelDrawer) {
-                                    // Çekmece açıksa kapat
                                     showChannelDrawer = false
                                     osdTrigger++
                                     true
-                                } else if (showOsd && isAnyOsdControlFocused) {
-                                    // Alt paneldeki butonlarda gezerken odak devam etsin
-                                    osdTrigger++
-                                    false
                                 } else {
-                                    // Tam ekranda Sağ tuş -> Yan kanal listesini aç
-                                    showChannelDrawer = true
+                                    // Alt panel açık veya kapalı fark etmeksizin Sağ tuş -> Anında Kanal Listesi
                                     showOsd = false
+                                    isAnyOsdControlFocused = false
+                                    showChannelDrawer = true
                                     true
                                 }
                             } else if (showOsd && isAnyOsdControlFocused) {
@@ -335,6 +383,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            if (keyEvent.nativeKeyEvent.repeatCount > 0) {
+                                return@onPreviewKeyEvent true
+                            }
                             if (showChannelDrawer) {
                                 false
                             } else if (!showOsd) {
@@ -472,6 +523,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         }
 
                         LazyColumn(
+                            state = drawerListState,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -481,8 +533,9 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 contentType = { "drawer_channel" }
                             ) { channel ->
                                 val isCurrent = currentChannel?.id == channel.id
+                                val isFirstWhenNone = currentChannel == null && channels.firstOrNull()?.id == channel.id
                                 var rowFocused by remember { mutableStateOf(false) }
-                                val itemModifier = if (isCurrent) {
+                                val itemModifier = if (isCurrent || isFirstWhenNone) {
                                     Modifier.focusRequester(drawerListFocus)
                                 } else {
                                     Modifier
@@ -1003,32 +1056,24 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         .background(Color.Black)
                 ) {
                     if (currentChannel != null) {
-                        val logoRequest = remember(currentChannel!!.logoUrl) {
-                            ImageRequest.Builder(context)
-                                .data(currentChannel!!.logoUrl)
-                                .size(180, 180)
-                                .allowHardware(true)
-                                .crossfade(false)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .build()
-                        }
-                        Column(
+                        VideoSurface(
+                            viewModel = viewModel,
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                            decoderState = useSoftwareDecoder
+                        )
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clickable { viewModel.setFullScreen(true) },
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            AsyncImage(
-                                model = logoRequest,
-                                contentDescription = currentChannel!!.name,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(68.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { viewModel.setFullScreen(true) }
+                        )
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                                color = Color(0xFF38BDF8)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(currentChannel!!.name, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("İzlemek için dokunun", color = Color(0xFF38BDF8), fontSize = 12.sp)
                         }
                     } else {
                         Column(
@@ -1132,7 +1177,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 )
                             }
                         }
-                        items(groups, key = { it }) { group ->
+                        items(sortedGroups, key = { it }) { group ->
                             FilterChip(
                                 selected = selectedGroup == group && searchQuery.isBlank(),
                                 onClick = { viewModel.selectGroup(group) },
@@ -1183,7 +1228,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: NET ODAK ÇERÇEVESİ + AKIŞKAN ARAYÜZ
+            // TV BOX / YATAY MOD: NET ODAK ÇERÇEVESİ + GECİKMELİ CANLI ÖNİZLEME
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1296,7 +1341,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     )
                                 }
                                 items(
-                                    items = groups,
+                                    items = sortedGroups,
                                     key = { it },
                                     contentType = { "group_item" }
                                 ) { group ->
@@ -1339,75 +1384,87 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                             }
                         }
 
+                        // Sağ panel: Gecikmeli (donmayan) canlı önizleme + EPG kartı
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(16.dp)
                         ) {
-                            if (currentChannel != null) {
-                                val logoRequest = remember(currentChannel!!.logoUrl) {
-                                    ImageRequest.Builder(context)
-                                        .data(currentChannel!!.logoUrl)
-                                        .size(160, 160)
-                                        .allowHardware(true)
-                                        .crossfade(false)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .build()
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(Color(0xFF0F172A), RoundedCornerShape(16.dp))
-                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
-                                        .padding(28.dp)
-                                ) {
-                                    AsyncImage(
-                                        model = logoRequest,
-                                        contentDescription = currentChannel!!.name,
-                                        contentScale = ContentScale.Fit,
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .background(Color.Black)
+                                    .border(1.dp, Color(0xFF1E293B))
+                            ) {
+                                if (currentChannel != null) {
+                                    VideoSurface(
+                                        viewModel = viewModel,
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                                        decoderState = useSoftwareDecoder
+                                    )
+                                    Box(
                                         modifier = Modifier
-                                            .size(100.dp)
-                                            .background(Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                                            .padding(8.dp)
+                                            .fillMaxSize()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { viewModel.setFullScreen(true) }
                                     )
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(
-                                        text = currentChannel!!.name,
-                                        color = Color.White,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = currentEpg?.title ?: "Şu anki program bilgisi mevcut değil",
-                                        color = Color(0xFF38BDF8),
-                                        fontSize = 14.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(20.dp))
-                                    Button(
-                                        onClick = { viewModel.setFullScreen(true) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
+                                    if (isBuffering) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.align(Alignment.Center),
+                                            color = Color(0xFF38BDF8)
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Tam Ekran İzle", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Default.Tv, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(48.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text("İzlemek için bir kanal seçin", color = Color.Gray)
                                     }
                                 }
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.Tv, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(64.dp))
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text("İzlemek için bir kanal seçin", color = Color.Gray, fontSize = 16.sp)
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            if (currentChannel != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF0F172A), RoundedCornerShape(12.dp))
+                                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                                        .padding(16.dp)
+                                ) {
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = currentChannel!!.name,
+                                                color = Color.White,
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Button(
+                                                onClick = { viewModel.setFullScreen(true) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                            ) {
+                                                Icon(Icons.Default.Fullscreen, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Tam Ekran")
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Yayın Akışı: ${currentEpg?.title ?: "Bilgi bulunamadı"}",
+                                            color = Color(0xFF38BDF8),
+                                            fontSize = 14.sp
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1482,7 +1539,7 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                 )
                             }
                             items(
-                                items = groups,
+                                items = sortedGroups,
                                 key = { it },
                                 contentType = { "cat_chip" }
                             ) { group ->
@@ -1554,6 +1611,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 isLoading = isLoading,
                 statusMessage = statusMessage,
                 canDismiss = activePlaylist != null,
+                isCheckingUpdate = isCheckingUpdate,
+                onCheckUpdate = { checkUpdateManually() },
                 onDismiss = { viewModel.openSetupDialog(false) },
                 onRefreshPlaylist = { viewModel.refreshActivePlaylist() },
                 onXtreamSubmit = { name, url, user, pass ->
@@ -2121,6 +2180,8 @@ fun PlaylistSetupDialog(
     isLoading: Boolean,
     statusMessage: String?,
     canDismiss: Boolean,
+    isCheckingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
     onDismiss: () -> Unit,
     onRefreshPlaylist: () -> Unit,
     onXtreamSubmit: (String, String, String, String) -> Unit,
@@ -2294,9 +2355,23 @@ fun PlaylistSetupDialog(
             }
         },
         dismissButton = {
-            if (canDismiss && !isLoading) {
-                TextButton(onClick = onDismiss) {
-                    Text("Kapat", color = Color.Gray)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    enabled = !isCheckingUpdate && !isLoading,
+                    onClick = onCheckUpdate
+                ) {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF38BDF8))
+                    } else {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF38BDF8))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Güncelle", color = Color(0xFF38BDF8))
+                    }
+                }
+                if (canDismiss && !isLoading) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Kapat", color = Color.Gray)
+                    }
                 }
             }
         }
