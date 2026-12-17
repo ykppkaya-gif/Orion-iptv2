@@ -187,12 +187,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, isAnyOsdControlFocused) {
-        if (isFullScreen && (showOsd || showChannelDrawer) && !isAnyOsdControlFocused && !showChannelDrawer) {
-            delay(10000)
-            if (!showAudioDialog && !showSubtitleDialog && !isAnyOsdControlFocused && !showChannelDrawer) {
-                showOsd = false
-            }
+    // DÜZELTİLDİ: Kontrol paneli odağa takılmadan 4 saniye sonra otomatik gizlenir
+    LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
+        if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
+            delay(4000L)
+            showOsd = false
         }
     }
 
@@ -237,13 +236,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     val isVod = currentChannel?.contentType != "LIVE"
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            // DÜZELTİLDİ: Canlı yayında panel kapalıyken Sol tuş ana ekran kanal listesine döner
                             if (!isVod) {
-                                if (!showChannelDrawer) {
-                                    showChannelDrawer = true
+                                if (showOsd && isAnyOsdControlFocused) {
                                     osdTrigger++
-                                    true
+                                    false // Alt panel açıksa butonlar arası geçişe izin ver
                                 } else {
-                                    false
+                                    viewModel.setFullScreen(false)
+                                    true
                                 }
                             } else if (showOsd && isAnyOsdControlFocused) {
                                 osdTrigger++
@@ -2036,6 +2036,8 @@ fun VideoSurface(
                 useController = false
                 isClickable = false
                 isFocusable = false
+                keepScreenOn = true
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
                 this.resizeMode = resizeMode
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2045,7 +2047,6 @@ fun VideoSurface(
         },
         update = { playerView ->
             playerView.resizeMode = resizeMode
-            // decoderState değiştiğinde yeni oluşturulan ExoPlayer örneğini yüzeye bağlar
             val activePlayer = viewModel.playerManager.exoPlayer
             if (decoderState || !decoderState) {
                 if (playerView.player !== activePlayer) {
