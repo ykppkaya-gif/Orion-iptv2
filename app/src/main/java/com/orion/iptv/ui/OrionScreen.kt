@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
+import android.view.SurfaceView
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -190,6 +191,11 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     player.prepare()
                 }
                 player.play()
+                // Yüzey geçişinde donanım dekoderin yeni kare çizmesini zorla
+                delay(120L)
+                if (currentChannel?.contentType == "LIVE") {
+                    player.seekToDefaultPosition()
+                }
             }
         } else {
             showChannelDrawer = false
@@ -2085,6 +2091,12 @@ fun VideoSurface(
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            playerView.player = null
+        }
+    }
+
     AndroidView(
         factory = { playerView },
         update = { pv ->
@@ -2092,13 +2104,14 @@ fun VideoSurface(
             val activePlayer = viewModel.playerManager.exoPlayer
             if (pv.player !== activePlayer) {
                 pv.player = activePlayer
+                activePlayer.clearVideoSurface()
+                val sv = pv.videoSurfaceView
+                if (sv is SurfaceView) {
+                    activePlayer.setVideoSurfaceView(sv)
+                }
             }
             if (decoderState || !decoderState) {
                 activePlayer.playWhenReady = true
-                if (activePlayer.playbackState == Player.STATE_IDLE || activePlayer.playbackState == Player.STATE_ENDED) {
-                    activePlayer.prepare()
-                }
-                activePlayer.play()
             }
         },
         modifier = modifier
