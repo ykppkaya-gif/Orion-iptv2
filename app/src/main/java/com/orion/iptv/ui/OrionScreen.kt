@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,6 +46,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.orion.iptv.R
 import com.orion.iptv.data.local.ChannelEntity
 import com.orion.iptv.data.local.PlaylistEntity
 import com.orion.iptv.data.remote.XtreamEpisode
@@ -95,7 +99,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsState()
     val nextEpisode by viewModel.nextEpisode.collectAsState()
 
-    // Ulusal kategorisini her zaman en üste al (Favorilerin hemen altına)
     val sortedGroups = remember(groups) {
         groups.sortedWith(
             compareByDescending<String> {
@@ -109,7 +112,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
-    // Otomatik OTA Güncelleme Durumları (İlk açılışta kontrol edilir)
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableIntStateOf(0) }
@@ -143,7 +145,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     var showTvSearchBar by remember { mutableStateOf(false) }
 
-    // Önceki kanal (Recall) takibi — farklı kategoride olsa da ChannelEntity olarak saklanır
     var previousChannel by remember { mutableStateOf<ChannelEntity?>(null) }
     var trackedChannel by remember { mutableStateOf<ChannelEntity?>(null) }
 
@@ -187,8 +188,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             if (currentChannel != null) {
                 player.playWhenReady = true
                 if (currentChannel?.contentType == "LIVE") {
-                    // seekToDefaultPosition() yerine temiz yeniden başlatma:
-                    // OSD listesinden seçince normal açıldığı için aynı davranışı taklit eder
                     player.stop()
                     player.prepare()
                     player.play()
@@ -238,7 +237,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             } catch (_: Exception) {
             }
         } else {
-            // Tam ekrandan ana menüye dönüldüğünde odağı o an izlenen kanalın satırına ver
             isAnyOsdControlFocused = false
             if (contentType == "LIVE" && channels.isNotEmpty()) {
                 val currentIndex = channels.indexOfFirst { it.id == currentChannel?.id }.coerceAtLeast(0)
@@ -259,7 +257,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
         }
     }
 
-    // Kontrol paneli 6 saniye boyunca etkileşim olmazsa otomatik gizlenir
     LaunchedEffect(isFullScreen, showOsd, showChannelDrawer, osdTrigger, showAudioDialog, showSubtitleDialog, currentChannel?.id) {
         if (isFullScreen && showOsd && !showChannelDrawer && !showAudioDialog && !showSubtitleDialog) {
             delay(6000L)
@@ -338,10 +335,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                                     osdTrigger++
                                     true
                                 } else if (showOsd && isAnyOsdControlFocused) {
-                                    // OSD açıksa sağ tuş butonlar arasında gezsin
                                     false
                                 } else {
-                                    // OSD kapalıyken Sağ tuş -> Bir önceki kanala (recall) dön
                                     val prev = previousChannel
                                     if (prev != null && prev.id != currentChannel?.id) {
                                         viewModel.onChannelClicked(prev)
@@ -512,7 +507,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                     )
                 }
 
-                // Saydam ve logosuz kanal çekmecesi (OSD içindeki Kanal Listesi butonuyla açılır)
                 if (showChannelDrawer && currentChannel?.contentType == "LIVE") {
                     Column(
                         modifier = Modifier
@@ -1245,7 +1239,6 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                 }
             }
         } else {
-            // TV BOX / YATAY MOD: LOGOSUZ HIZLI LİSTE + TEK PLAYERVIEW ÖNİZLEME
             Row(modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1260,19 +1253,14 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Image(
+                            painter = painterResource(id = R.drawable.orion_logo),
+                            contentDescription = "Orion IPTV",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(42.dp)
-                                .background(Color(0xFF0284C7), CircleShape)
-                        ) {
-                            Text(
-                                text = "O",
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 20.sp
-                            )
-                        }
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
 
                         Spacer(modifier = Modifier.height(6.dp))
 
