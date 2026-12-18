@@ -2061,8 +2061,7 @@ fun VideoSurface(
 ) {
     val context = LocalContext.current
     val playerView = remember {
-        (LayoutInflater.from(context)
-            .inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
+        PlayerView(context).apply {
             player = viewModel.playerManager.exoPlayer
             useController = false
             isClickable = false
