@@ -202,9 +202,8 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             showChannelDrawer = false
             if (currentChannel != null && currentChannel?.contentType == "LIVE") {
                 player.playWhenReady = true
-                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-                    player.prepare()
-                }
+                player.stop()
+                player.prepare()
                 player.play()
             } else if (currentChannel?.contentType != "LIVE") {
                 player.pause()
