@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -187,23 +188,18 @@ fun OrionMainScreen(viewModel: OrionViewModel) {
             osdTrigger++
             if (currentChannel != null) {
                 player.playWhenReady = true
-                if (currentChannel?.contentType == "LIVE") {
-                    player.stop()
+                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                     player.prepare()
-                    player.play()
-                } else {
-                    if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-                        player.prepare()
-                    }
-                    player.play()
                 }
+                player.play()
             }
         } else {
             showChannelDrawer = false
             if (currentChannel != null && currentChannel?.contentType == "LIVE") {
                 player.playWhenReady = true
-                player.stop()
-                player.prepare()
+                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                    player.prepare()
+                }
                 player.play()
             } else if (currentChannel?.contentType != "LIVE") {
                 player.pause()
@@ -2065,7 +2061,8 @@ fun VideoSurface(
 ) {
     val context = LocalContext.current
     val playerView = remember {
-        PlayerView(context).apply {
+        (LayoutInflater.from(context)
+            .inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
             player = viewModel.playerManager.exoPlayer
             useController = false
             isClickable = false
