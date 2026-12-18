@@ -22,7 +22,7 @@ data class ReleaseInfo(
 
 object UpdateManager {
     private const val GITHUB_OWNER = "Ykppkaya-gif"
-    private const val REPO_NAME = "Orion-iptv2" // GitHub depo adın farklıysa burayı değiştir
+    private const val REPO_NAME = "Orion-iptv2"
 
     suspend fun checkForUpdate(currentVersionCode: Int): ReleaseInfo? = withContext(Dispatchers.IO) {
         try {
@@ -30,15 +30,15 @@ object UpdateManager {
             val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/vnd.github+json")
-                connectTimeout = 8000
-                readTimeout = 8000
+                setRequestProperty("User-Agent", "Orion-IPTV-Android")
+                connectTimeout = 10000
+                readTimeout = 10000
             }
             if (conn.responseCode != 200) return@withContext null
 
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             val tagName = json.optString("tag_name", "")
-            // Tag formatı örn: "v2" veya "v1.0.2" -> sondaki sayıyı versionCode olarak alır
             val remoteCode = tagName.replace(Regex("[^0-9]"), "").toIntOrNull() ?: return@withContext null
 
             if (remoteCode <= currentVersionCode) return@withContext null
@@ -76,26 +76,39 @@ object UpdateManager {
             val apkFile = File(updatesDir, "orion-update.apk")
             if (apkFile.exists()) apkFile.delete()
 
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15000
-                readTimeout = 30000
+            val conn = openConnectionWithRedirects(apkUrl)
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return@withContext false
             }
+
             val totalSize = conn.contentLength
-            var downloaded = 0
+            var downloaded = 0L
+            var lastProgress = -1
 
             conn.inputStream.use { input ->
                 FileOutputStream(apkFile).use { output ->
-                    val buffer = ByteArray(8192)
+                    val buffer = ByteArray(16 * 1024)
                     var bytesRead: Int
                     while (input.read(buffer).also { bytesRead = it } != -1) {
                         output.write(buffer, 0, bytesRead)
                         downloaded += bytesRead
                         if (totalSize > 0) {
-                            onProgress(((downloaded * 100L) / totalSize).toInt())
+                            val progress = ((downloaded * 100L) / totalSize).toInt().coerceIn(0, 100)
+                            if (progress != lastProgress) {
+                                lastProgress = progress
+                                withContext(Dispatchers.Main) {
+                                    onProgress(progress)
+                                }
+                            }
                         }
                     }
                 }
+            }
+            conn.disconnect()
+
+            if (!apkFile.exists() || apkFile.length() == 0L) {
+                return@withContext false
             }
 
             withContext(Dispatchers.Main) {
@@ -105,6 +118,30 @@ object UpdateManager {
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun openConnectionWithRedirects(startUrl: String, maxRedirects: Int = 5): HttpURLConnection {
+        var currentUrl = startUrl
+        var redirects = 0
+        while (redirects < maxRedirects) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "Orion-IPTV-Android")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw IllegalStateException("Yönlendirme adresi boş")
+                currentUrl = URL(URL(currentUrl), location).toString()
+                redirects++
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("Çok fazla yönlendirme")
     }
 
     private fun installApk(context: Context, apkFile: File) {
